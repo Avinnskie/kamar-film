@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background-color: #090908;
+    color: #f5f3ee;
+    color-scheme: dark;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Custom precision darkroom slider thumb */
+.kf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: #f5f3ee;
+  border: 2px solid #e2b86b;
+  box-shadow: 0 0 10px rgba(226, 184, 107, 0.35);
+  transition: transform 120ms ease;
+}
+
+.kf-range::-webkit-slider-thumb:active {
+  transform: scale(1.16);
+}
+
+.kf-range::-moz-range-thumb {
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: #f5f3ee;
+  border: 2px solid #e2b86b;
+  box-shadow: 0 0 10px rgba(226, 184, 107, 0.35);
+}
+
+/* Subtle dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}

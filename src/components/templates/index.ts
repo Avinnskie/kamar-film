@@ -1,0 +1,1 @@
+export { StudioTemplate } from "./StudioTemplate";
