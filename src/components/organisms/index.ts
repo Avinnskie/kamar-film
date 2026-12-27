@@ -1,4 +1,5 @@
 export { CameraDeck } from "./CameraDeck";
+export { CameraRail } from "./CameraRail";
 export { CameraTopBar } from "./CameraTopBar";
 export { DriveSheet } from "./DriveSheet";
 export { EffectsSheet } from "./EffectsSheet";

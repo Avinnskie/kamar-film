@@ -1,6 +1,6 @@
 "use client";
 
-import { PillButton } from "@/components/atoms";
+import { Icon, IconButton, PillButton } from "@/components/atoms";
 import { TrayTabs, type TrayTab } from "@/components/molecules";
 import { useCamera, type TrayName } from "@/components/providers";
 import { EffectsPanel, FilterPanel, LensPanel } from "./EffectsPanel";
@@ -21,7 +21,18 @@ export function StudioSidebar() {
 
   return (
     <aside aria-label="Film dan efek" className="hidden min-h-0 flex-col overflow-hidden rounded-[22px] bg-body lg:flex">
-      <TrayTabs tabs={tabs} value={value} label="Film dan efek" onChange={camera.setTray} className="shrink-0 px-3 pt-2" />
+      <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 pt-2">
+        <TrayTabs tabs={tabs} value={value} label="Film dan efek" onChange={camera.setTray} className="min-w-0 flex-1" />
+        <IconButton
+          size="sm"
+          tone="ghost"
+          onClick={() => camera.setOption("panelHidden", true)}
+          title="Sembunyikan panel (P)"
+          aria-label="Sembunyikan panel, kamera memenuhi layar"
+        >
+          <Icon name="panel-hide" className="h-5 w-5" />
+        </IconButton>
+      </div>
       <div key={value} className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">
         {value === "film" && <FilmLibraryPanel />}
         {value === "filter" && <FilterPanel />}

@@ -31,7 +31,11 @@ export type IconName =
   | "mic"
   | "mic-off"
   | "sun"
-  | "rack";
+  | "rack"
+  | "panel-hide"
+  | "panel-show"
+  | "expand"
+  | "shrink";
 
 interface IconProps {
   name: IconName;
@@ -246,6 +250,32 @@ export function Icon({ name, className }: IconProps) {
         <svg {...props}>
           <circle cx="12" cy="12" r="3.6" fill="currentColor" />
           <path d="M12 4v1.8M12 18.2V20M4 12h1.8M18.2 12H20M6.3 6.3l1.3 1.3M16.4 16.4l1.3 1.3M6.3 17.7l1.3-1.3M16.4 7.6l1.3-1.3" />
+        </svg>
+      );
+    case "panel-hide":
+      return (
+        <svg {...props}>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+          <path d="M14.5 4.5v15M7.5 9.5L10 12l-2.5 2.5" />
+        </svg>
+      );
+    case "panel-show":
+      return (
+        <svg {...props}>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+          <path d="M14.5 4.5v15M10 9.5L7.5 12l2.5 2.5" />
+        </svg>
+      );
+    case "expand":
+      return (
+        <svg {...props}>
+          <path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" />
+        </svg>
+      );
+    case "shrink":
+      return (
+        <svg {...props}>
+          <path d="M9 4v3.5A1.5 1.5 0 0 1 7.5 9H4M20 9h-3.5A1.5 1.5 0 0 1 15 7.5V4M15 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H20M4 15h3.5A1.5 1.5 0 0 1 9 16.5V20" />
         </svg>
       );
     case "rack":

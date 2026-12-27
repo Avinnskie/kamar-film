@@ -33,7 +33,7 @@ export const effectDefaults: EffectSettings = {
   timer: 0, stamp: false, jitter: false, grid: false, audio: false,
 };
 
-export const optionDefaults: CameraOptions = { fullRes: false, smooth: false, haptics: true, stats: false };
+export const optionDefaults: CameraOptions = { fullRes: false, smooth: false, haptics: true, stats: false, panelHidden: false };
 
 export const flashCycle: FlashMode[] = ["off", "on", "torch"];
 

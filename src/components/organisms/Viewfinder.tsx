@@ -88,7 +88,7 @@ export function Viewfinder({ onImportClick }: ViewfinderProps) {
   const onWheel = (event: WheelEvent<HTMLDivElement>) => camera.setZoom(camera.camera.zoom * Math.exp(-event.deltaY * .0022));
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden">
+    <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       {/* Kept rendered but invisible: phones stop decoding a video that is display: none. */}
       <video ref={camera.videoRef} autoPlay playsInline muted disablePictureInPicture aria-hidden="true" tabIndex={-1} className="pointer-events-none absolute left-1/2 top-1/2 h-px w-px opacity-[0.01]" />
 

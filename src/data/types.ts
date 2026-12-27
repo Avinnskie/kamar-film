@@ -108,7 +108,7 @@ export interface EffectSettings {
   audio: boolean;
 }
 
-/** Camera behaviour that does not change the picture itself. */
+/** Camera and screen preferences that do not change the picture itself. */
 export interface CameraOptions {
   /** Use the sensor's still-photo path when the browser offers it (slower shutter). */
   fullRes: boolean;
@@ -116,6 +116,8 @@ export interface CameraOptions {
   smooth: boolean;
   haptics: boolean;
   stats: boolean;
+  /** Desktop: hide the film and effects panel so the viewfinder fills the window. */
+  panelHidden: boolean;
 }
 
 /** Values fed into the render engine on top of the effect settings. */

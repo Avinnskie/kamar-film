@@ -12,11 +12,12 @@ Web app kamera analog berbasis **Next.js (App Router + TypeScript + Tailwind CSS
 - **Lensa dan flash warna**: fisheye, fisheye bulat, prisma, kaleidoskop, starburst, anamorfik, black mist, tilt-shift, ND, dan 7 gel flash.
 - **Bingkai dan rasio**: 9 bingkai serta rasio 4:3, 3:2, 1:1, 16:9.
 - **Viewfinder**: ketuk untuk fokus dan metering, geser vertikal untuk EV, cubit untuk zoom. Ketuk tab yang sedang terbuka untuk melipat panel.
+- **Kamera penuh di desktop**: panel film dan efek bisa disembunyikan; kontrol pindah ke jalur tipis di kanan sehingga viewfinder memakai seluruh tinggi jendela.
 - **Bracketing eksposur**: 3, 5, atau 7 varian EV dengan pratinjau langsung.
 - **Flash depan dan belakang**: LED perangkat bila browser membukanya, selain itu flash layar.
 - **Google Drive pribadi**: unggah ke folder **Kamar Film** (`drive.file` scope).
 
-Pintasan desktop: `Spasi` jepret, `←` `→` ganti film, `V` foto/video, `F` flash, `B` bracketing, `G` garis bantu, `C` banding dengan asli.
+Pintasan desktop: `Spasi` jepret, `←` `→` ganti film, `V` foto/video, `F` flash, `B` bracketing, `G` garis bantu, `C` banding dengan asli, `P` sembunyikan panel.
 
 ## Struktur Folder (Atomic Design)
 

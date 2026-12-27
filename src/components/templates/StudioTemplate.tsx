@@ -3,11 +3,12 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { ApertureMark, DialogSheet, PillButton, StatusDot } from "@/components/atoms";
 import {
-  CameraDeck, CameraTopBar, DriveSheet, EffectsSheet, FilmLibraryPanel, GallerySheet, QuickMenuSheet,
+  CameraDeck, CameraRail, CameraTopBar, DriveSheet, EffectsSheet, FilmLibraryPanel, GallerySheet, QuickMenuSheet,
   ScreenFlashOverlay, StudioSidebar, Viewfinder,
 } from "@/components/organisms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { cx } from "@/lib/media";
 
 /** Offline support in production only; in development a cached bundle would hide code changes. */
 function useServiceWorker() {
@@ -25,7 +26,8 @@ function useServiceWorker() {
 
 /**
  * One screen: viewfinder, then controls. On wide screens the film rack and
- * effects move into a sidebar. The accent colour is the label of the loaded film.
+ * effects move into a sidebar that can be hidden, which hands the whole window
+ * to the viewfinder. The accent colour is the label of the loaded film.
  */
 export function StudioTemplate() {
   const camera = useCamera();
@@ -34,14 +36,16 @@ export function StudioTemplate() {
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const triggerImport = () => importInputRef.current?.click();
+  const immersive = isDesktop && camera.options.panelHidden;
 
   useServiceWorker();
 
   // The rack and effects are part of the sidebar on desktop, so their sheets are redundant there.
-  const { sheet, closeSheet, setTray } = camera;
+  const { sheet, closeSheet, setTray, setOption } = camera;
   useEffect(() => {
     if (!isDesktop || (sheet !== "library" && sheet !== "effects")) return;
     setTray(sheet === "library" ? "film" : "effects");
+    setOption("panelHidden", false);
     closeSheet();
   });
 
@@ -67,6 +71,7 @@ export function StudioTemplate() {
         current.capture();
       } else if (key === "f") current.cycleFlash();
       else if (key === "b" && current.bracketAvailable) current.toggleBracket();
+      else if (key === "p") current.setOption("panelHidden", !current.options.panelHidden);
       else if (key === "g") current.setEffect("grid", !current.effects.grid);
       else if (key === "c" && current.sourceKind !== "none") current.toggleCompare();
       else if (key === "arrowright" || key === "arrowleft") {
@@ -95,8 +100,13 @@ export function StudioTemplate() {
         }}
       />
 
-      <div className="mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col [padding-bottom:max(0.5rem,env(safe-area-inset-bottom))] [padding-left:env(safe-area-inset-left)] [padding-right:env(safe-area-inset-right)] [padding-top:env(safe-area-inset-top)] lg:max-w-[1440px] lg:px-5 lg:pb-5">
-        <header className="hidden h-16 shrink-0 items-center justify-between lg:flex">
+      <div
+        className={cx(
+          "mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col [padding-bottom:max(0.5rem,env(safe-area-inset-bottom))] [padding-left:env(safe-area-inset-left)] [padding-right:env(safe-area-inset-right)] [padding-top:env(safe-area-inset-top)]",
+          immersive ? "lg:max-w-none lg:pb-0" : "lg:max-w-[1440px] lg:px-5 lg:pb-5",
+        )}
+      >
+        <header className={cx("hidden h-16 shrink-0 items-center justify-between", !immersive && "lg:flex")}>
           <div className="flex items-center gap-3">
             <ApertureMark className="h-7 w-7 text-paper" />
             <h1 className="text-lg font-semibold tracking-tight">Kamar Film</h1>
@@ -120,13 +130,16 @@ export function StudioTemplate() {
           </div>
         </header>
 
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
-          <section aria-label="Kamera" className="flex min-h-0 flex-col">
-            <CameraTopBar onImportClick={triggerImport} />
+        {/* The viewfinder keeps its place in the tree in both layouts, so toggling never restarts the camera. */}
+        <main className={cx("grid min-h-0 flex-1 grid-cols-1 gap-5", !immersive && "lg:grid-cols-[minmax(0,1fr)_400px]")}>
+          <section aria-label="Kamera" className={cx("flex min-h-0", immersive ? "flex-row" : "flex-col")}>
+            {!immersive && <CameraTopBar onImportClick={triggerImport} />}
             <Viewfinder onImportClick={triggerImport} />
-            <div className="lg:mx-auto lg:w-full lg:max-w-[620px]"><CameraDeck /></div>
+            {immersive
+              ? <CameraRail onImportClick={triggerImport} />
+              : <div className="lg:mx-auto lg:w-full lg:max-w-[620px]"><CameraDeck /></div>}
           </section>
-          <StudioSidebar />
+          {!immersive && <StudioSidebar />}
         </main>
       </div>
 
