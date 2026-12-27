@@ -7,7 +7,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Kamar Film — Kamera Analog",
-  description: "Kamera web dengan 34 preset film analog, 12 preset video, bracketing EV, dan kontrol manual.",
+  description: "Kamera web dengan 46 film foto, 17 film video, filter warna, efek analog, bracketing EV, dan kontrol manual.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -24,13 +24,13 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#090908",
+  themeColor: "#000000",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="font-sans antialiased selection:bg-[#E2B86B]/30 selection:text-[#F5F3EE]">
+      <body className="font-sans antialiased selection:bg-film/30">
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

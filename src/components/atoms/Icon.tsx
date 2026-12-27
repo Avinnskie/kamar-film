@@ -27,7 +27,11 @@ export type IconName =
   | "external"
   | "reset"
   | "layers"
-  | "gallery";
+  | "gallery"
+  | "mic"
+  | "mic-off"
+  | "sun"
+  | "rack";
 
 interface IconProps {
   name: IconName;
@@ -222,6 +226,35 @@ export function Icon({ name, className }: IconProps) {
         <svg {...props}>
           <path d="M12 3.5l8.5 4.5L12 12.5 3.5 8 12 3.5Z" />
           <path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5" />
+        </svg>
+      );
+    case "mic":
+      return (
+        <svg {...props}>
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
+        </svg>
+      );
+    case "mic-off":
+      return (
+        <svg {...props}>
+          <path d="M15 9.5V6a3 3 0 0 0-5.8-1M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11.5a6.5 6.5 0 0 0 10.3 5.2M18.3 13.3c.13-.58.2-1.18.2-1.8M12 18v3M4 4l16 16" />
+        </svg>
+      );
+    case "sun":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="3.6" fill="currentColor" />
+          <path d="M12 4v1.8M12 18.2V20M4 12h1.8M18.2 12H20M6.3 6.3l1.3 1.3M16.4 16.4l1.3 1.3M6.3 17.7l1.3-1.3M16.4 7.6l1.3-1.3" />
+        </svg>
+      );
+    case "rack":
+      return (
+        <svg {...props}>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
         </svg>
       );
     case "gallery":

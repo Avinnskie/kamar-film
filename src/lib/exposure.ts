@@ -1,8 +1,10 @@
 import { cameraDefaults } from "@/data/camera";
 import type { CameraValues, EffectSettings, Preset, RenderSettings } from "@/data/types";
 
-/** Converts camera dial values into render-engine adjustments. */
-/** `hardwareZoom` is the zoom factor already applied by the camera itself. */
+/**
+ * Converts camera dial values into render-engine adjustments.
+ * `hardwareZoom` is the zoom factor already applied by the camera itself.
+ */
 export function lookControls(values: CameraValues, isManual: boolean, hardwareZoom = 1) {
   const { aperture, iso, shutter, exposure, kelvin, zoom } = values;
   const stops = isManual ? Math.log2(
@@ -20,10 +22,10 @@ export function lookControls(values: CameraValues, isManual: boolean, hardwareZo
 }
 
 export function renderSettings(
-  effects: EffectSettings, camera: CameraValues, manual: boolean, profile: string, hardwareZoom = 1,
+  effects: EffectSettings, camera: CameraValues, manual: boolean, profile: string, hardwareZoom = 1, seed = 1,
 ): RenderSettings {
-  const { intensity, tint, leak, lens, frame, stamp, jitter } = effects;
-  return { intensity, tint, leak, lens, frame, stamp, jitter, profile, ...lookControls(camera, manual, hardwareZoom) };
+  const { timer: _timer, grid: _grid, audio: _audio, ...look } = effects;
+  return { ...look, profile, seed, ...lookControls(camera, manual, hardwareZoom) };
 }
 
 export function bracketOffsets(count: number, step: number) {
@@ -31,4 +33,6 @@ export function bracketOffsets(count: number, step: number) {
   return Array.from({ length: count }, (_, index) => Number(((index - half) * step).toFixed(2)));
 }
 
-export const neutralLook: Preset = { id: "raw", name: "Asli", group: "", reference: "", look: [1, 1, 0, 0, 0, 0, 0] };
+export const neutralLook: Preset = {
+  id: "raw", name: "Asli", group: "", reference: "", color: "#f2f2ef", medium: "card", look: [1, 1, 0, 0, 0, 0, 0],
+};

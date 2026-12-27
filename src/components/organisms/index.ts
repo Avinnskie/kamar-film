@@ -6,4 +6,5 @@ export { FilmLibraryPanel } from "./FilmLibraryPanel";
 export { GallerySheet } from "./GallerySheet";
 export { QuickMenuSheet } from "./QuickMenuSheet";
 export { ScreenFlashOverlay } from "./ScreenFlashOverlay";
+export { StudioSidebar } from "./StudioSidebar";
 export { Viewfinder } from "./Viewfinder";

@@ -8,17 +8,17 @@ interface ModeSwitcherProps {
 }
 
 const modes: { id: CaptureMode; label: string }[] = [
-  { id: "photo", label: "FOTO" },
-  { id: "video", label: "VIDEO" },
+  { id: "photo", label: "Foto" },
+  { id: "video", label: "Video" },
 ];
 
 export function ModeSwitcher({ mode, disabled = false, onChange }: ModeSwitcherProps) {
   return (
-    <div
-      role="group"
-      aria-label="Mode kamera"
-      className="inline-flex items-center rounded-full border border-white/[0.10] bg-white/[0.03] p-0.5"
-    >
+    <div role="group" aria-label="Mode kamera" className="relative inline-grid grid-cols-2 rounded-full bg-raised p-1">
+      <span
+        aria-hidden="true"
+        className={cx("absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#46464d] transition-transform duration-200", mode === "video" && "translate-x-full")}
+      />
       {modes.map((item) => {
         const active = item.id === mode;
         return (
@@ -29,11 +29,8 @@ export function ModeSwitcher({ mode, disabled = false, onChange }: ModeSwitcherP
             aria-pressed={active}
             onClick={() => onChange(item.id)}
             className={cx(
-              "rounded-full px-3 py-1 font-mono text-[10px] font-medium tracking-[0.12em] transition-all",
-              "disabled:pointer-events-none disabled:opacity-40",
-              active
-                ? "bg-[#E2B86B]/[0.16] text-[#E2B86B] shadow-[inset_0_0_0_1px_rgba(226,184,107,0.5)]"
-                : "text-[#8A867D] hover:text-[#ECE8DF]",
+              "relative h-8 rounded-full px-3 text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40",
+              active ? "font-semibold text-paper" : "text-muted hover:text-paper",
             )}
           >
             {item.label}

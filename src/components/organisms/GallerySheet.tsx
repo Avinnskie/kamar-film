@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DialogSheet, Icon, PillButton } from "@/components/atoms";
+import { DialogSheet, Icon, IconButton, PillButton } from "@/components/atoms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
 import { cx } from "@/lib/media";
 
@@ -65,7 +65,7 @@ export function GallerySheet() {
       return;
     }
     setSaving(true);
-    setFeedback("Mengunggah ke folder Kamar Film…");
+    setFeedback("Mengunggah ke folder Kamar Film");
     try {
       const link = await drive.upload(variant.file);
       gallery.markSaved(shot.id, shot.selected, link);
@@ -85,178 +85,119 @@ export function GallerySheet() {
       title={shot ? shot.presetName : "Galeri"}
       subtitle={
         shot
-          ? `${formatCapturedAt(shot.createdAt)} · ${gallery.shots.length} hasil`
-          : "Belum ada hasil pemotretan"
+          ? formatCapturedAt(shot.createdAt)
+          : undefined
       }
       onClose={camera.closeSheet}
     >
       {!shot || !variant ? (
-        <div className="flex flex-col items-center justify-center py-14 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#7D7970]">
-            <Icon name="gallery" className="h-5 w-5" />
-          </div>
-          <p className="mt-3 text-sm font-medium text-[#ECE8DF]">Galeri masih kosong</p>
-          <p className="mt-1 max-w-[280px] text-xs text-[#837E75]">
-            Foto dan video yang Anda jepret akan tersimpan otomatis di perangkat ini dan siap diunduh atau dikirim ke Google Drive.
+        <div className="flex flex-col items-center py-14 text-center">
+          <Icon name="gallery" className="h-9 w-9 text-faint" />
+          <p className="mt-4 text-base font-semibold text-paper">Belum ada foto</p>
+          <p className="mt-1.5 max-w-[34ch] text-sm leading-relaxed text-muted">
+            Hasil jepretan tersimpan otomatis di perangkat ini, siap diunduh atau dikirim ke Google Drive.
           </p>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {/* Active capture stage */}
-          <div className="relative flex max-h-[48dvh] min-h-[220px] w-full items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#080807]">
+          <div className="flex max-h-[52dvh] min-h-[220px] w-full items-center justify-center overflow-hidden rounded-xl bg-black">
             {shot.kind === "video" ? (
-              <video
-                key={variant.url}
-                src={variant.url}
-                controls
-                playsInline
-                className="max-h-[48dvh] w-full object-contain"
-              />
+              <video key={variant.url} src={variant.url} controls playsInline className="max-h-[52dvh] w-full object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={variant.url}
-                alt={`${shot.presetName} (${variant.label})`}
-                className="max-h-[48dvh] w-full object-contain"
-              />
+              <img src={variant.url} alt={`${shot.presetName}, ${variant.label}`} decoding="async" className="max-h-[52dvh] w-full object-contain" />
             )}
           </div>
 
-          {/* Exposure bracket variants selector (if shot was captured in BKT mode) */}
           {shot.variants.length > 1 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#837E75]">
-                Varian Bracketing ({shot.variants.length})
-              </span>
-              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-                {shot.variants.map((item, idx) => {
-                  const active = idx === shot.selected;
-                  return (
-                    <button
-                      key={item.file.name}
-                      type="button"
-                      disabled={saving}
-                      aria-pressed={active}
-                      onClick={() => gallery.selectVariant(shot.id, idx)}
-                      className={cx(
-                        "flex shrink-0 flex-col items-center gap-1 rounded-xl border p-1 transition-all",
-                        active
-                          ? "border-[#E2B86B] bg-[#E2B86B]/15"
-                          : "border-white/10 bg-white/[0.03] opacity-75 hover:opacity-100",
-                      )}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.url}
-                        alt={item.label}
-                        className="h-12 w-16 rounded-lg object-cover"
-                      />
-                      <span
-                        className={cx(
-                          "font-mono text-[10px] tabular-nums",
-                          active ? "font-semibold text-[#E2B86B]" : "text-[#B6B1A7]",
-                        )}
-                      >
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div role="group" aria-label="Varian eksposur" className="no-scrollbar flex gap-2 overflow-x-auto p-0.5">
+              {shot.variants.map((item, idx) => {
+                const active = idx === shot.selected;
+                return (
+                  <button
+                    key={item.file.name}
+                    type="button"
+                    disabled={saving}
+                    aria-pressed={active}
+                    onClick={() => gallery.selectVariant(shot.id, idx)}
+                    className="flex shrink-0 flex-col items-center gap-1.5"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.url} alt="" loading="lazy" decoding="async" className={cx("h-14 w-[72px] rounded-lg object-cover", active ? "ring-2 ring-film" : "opacity-70")} />
+                    <span className={cx("text-xs tabular-nums", active ? "font-semibold text-film" : "text-muted")}>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* File info & status */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="truncate font-mono text-[11px] text-[#8E8A82]">
-              {feedback || variant.file.name}
-            </span>
-            {variant.savedLink && (
-              <a
-                href={variant.savedLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[11px] text-[#E2B86B] hover:underline"
-              >
-                Lihat di Drive
-                <Icon name="external" className="h-3 w-3" />
-              </a>
-            )}
-          </div>
-
-          {/* Primary actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <PillButton size="md" variant="outline" disabled={saving} onClick={handleDownload}>
-              <Icon name="download" className="h-4 w-4" />
+            <PillButton
+              size="md"
+              variant="solid"
+              disabled={saving || Boolean(variant.savedLink)}
+              onClick={handleUpload}
+              className="min-w-[180px] flex-1 sm:flex-none"
+            >
+              <Icon name={variant.savedLink ? "check" : "cloud"} className="h-[18px] w-[18px]" />
+              {saving ? "Mengunggah" : variant.savedLink ? "Tersimpan di Drive" : "Simpan ke Drive"}
+            </PillButton>
+            <PillButton size="md" disabled={saving} onClick={handleDownload}>
+              <Icon name="download" className="h-[18px] w-[18px]" />
               Unduh
             </PillButton>
-
             {canShare && (
-              <PillButton size="md" variant="outline" disabled={saving} onClick={handleShare}>
-                <Icon name="share" className="h-4 w-4" />
+              <PillButton size="md" disabled={saving} onClick={handleShare}>
+                <Icon name="share" className="h-[18px] w-[18px]" />
                 Bagikan
               </PillButton>
             )}
-
-            <PillButton
-              size="md"
-              variant={variant.savedLink ? "subtle" : "solid"}
-              active={Boolean(variant.savedLink)}
-              disabled={saving || Boolean(variant.savedLink)}
-              onClick={handleUpload}
-              className="flex-1 sm:flex-none"
-            >
-              <Icon name={variant.savedLink ? "check" : "cloud"} className="h-4 w-4" />
-              {saving ? "Mengunggah…" : variant.savedLink ? "Tersimpan di Drive" : "Simpan ke Drive"}
-            </PillButton>
-
-            <PillButton
-              size="md"
-              variant="danger"
-              disabled={saving}
-              onClick={() => gallery.remove(shot.id)}
-              aria-label="Hapus hasil ini"
-              className="ml-auto"
-            >
-              <Icon name="trash" className="h-4 w-4" />
-            </PillButton>
+            <IconButton tone="danger" disabled={saving} onClick={() => gallery.remove(shot.id)} title="Hapus" aria-label="Hapus hasil ini" className="ml-auto">
+              <Icon name="trash" className="h-[18px] w-[18px]" />
+            </IconButton>
           </div>
 
-          {/* Session filmstrip (all real saved shots) */}
+          {(feedback || variant.savedLink) && (
+            <p role="status" className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted">
+              {feedback || "Sudah ada di folder Kamar Film."}
+              {variant.savedLink && (
+                <a href={variant.savedLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium text-film hover:underline">
+                  Lihat di Drive
+                  <Icon name="external" className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </p>
+          )}
+
           {gallery.shots.length > 1 && (
-            <div className="border-t border-white/[0.08] pt-3">
-              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
-                {gallery.shots.map((item) => {
-                  const thumb = item.variants[item.selected] ?? item.variants[0];
-                  const active = item.id === shot.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={saving}
-                      onClick={() => gallery.open(item.id)}
-                      className={cx(
-                        "relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border transition-all",
-                        active
-                          ? "border-[#E2B86B] ring-1 ring-[#E2B86B]/50"
-                          : "border-white/10 opacity-65 hover:opacity-100",
-                      )}
-                    >
-                      {item.kind === "video" ? (
-                        <video src={thumb.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={thumb.url} alt={item.presetName} className="h-full w-full object-cover" />
-                      )}
-                      {item.variants.length > 1 && (
-                        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/80 px-1 font-mono text-[8px] font-semibold text-[#E2B86B]">
-                          BKT
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-4 gap-1.5 border-t border-white/8 pt-4 sm:grid-cols-7">
+              {gallery.shots.map((item) => {
+                const thumb = item.variants[item.selected] ?? item.variants[0];
+                const active = item.id === shot.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={saving}
+                    aria-pressed={active}
+                    aria-label={`${item.presetName}, ${formatCapturedAt(item.createdAt)}`}
+                    onClick={() => gallery.open(item.id)}
+                    className={cx("relative aspect-square overflow-hidden rounded-lg bg-black transition-opacity", active ? "ring-2 ring-film" : "opacity-75 hover:opacity-100")}
+                  >
+                    {item.kind === "video" ? (
+                      <video src={thumb.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    )}
+                    {(item.variants.length > 1 || item.kind === "video") && (
+                      <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-paper">
+                        {item.kind === "video" ? "Video" : `${item.variants.length} EV`}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

@@ -1,51 +1,128 @@
 @import "tailwindcss";
 
+:root {
+  /* Follows the label of the loaded film; StudioTemplate overrides it. */
+  --film: #d9b779;
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-film: var(--film);
+  --color-paper: #f4f3f0;
+  --color-muted: #aeaca6;
+  --color-faint: #85837d;
+  --color-body: #17171a;
+  --color-raised: #26262a;
+  --color-rec: #ff4b3e;
+  --color-live: #58cf90;
 }
 
 @layer base {
   html,
   body {
     height: 100%;
-    background-color: #090908;
-    color: #f5f3ee;
+    background-color: #000;
+    color: #f4f3f0;
     color-scheme: dark;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button,
+  a,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--film);
+    outline-offset: 2px;
   }
 }
 
-/* Custom precision darkroom slider thumb */
-.kf-range::-webkit-slider-thumb {
+/* Engraved lens-barrel scale used by every slider. */
+.kf-ruler {
+  --from: 0%;
+  --fill: 0%;
   -webkit-appearance: none;
   appearance: none;
-  height: 16px;
-  width: 16px;
-  border-radius: 9999px;
-  background: #f5f3ee;
-  border: 2px solid #e2b86b;
-  box-shadow: 0 0 10px rgba(226, 184, 107, 0.35);
-  transition: transform 120ms ease;
+  height: 32px;
+  width: 100%;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  background:
+    linear-gradient(to right, transparent var(--from), var(--film) var(--from) var(--fill), transparent var(--fill)) center / calc(100% - 4px) 2px no-repeat,
+    repeating-linear-gradient(to right, rgb(255 255 255 / 0.34) 0 1px, transparent 1px 10%) 2px center / calc(100% - 4px) 14px no-repeat,
+    repeating-linear-gradient(to right, rgb(255 255 255 / 0.16) 0 1px, transparent 1px 2%) 2px center / calc(100% - 4px) 7px no-repeat;
 }
 
-.kf-range::-webkit-slider-thumb:active {
-  transform: scale(1.16);
+.kf-ruler::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 26px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--film);
+  box-shadow: 0 0 0 3px #000;
 }
 
-.kf-range::-moz-range-thumb {
-  height: 16px;
-  width: 16px;
-  border-radius: 9999px;
-  background: #f5f3ee;
-  border: 2px solid #e2b86b;
-  box-shadow: 0 0 10px rgba(226, 184, 107, 0.35);
+.kf-ruler::-moz-range-thumb {
+  height: 26px;
+  width: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--film);
+  box-shadow: 0 0 0 3px #000;
 }
 
-/* Subtle dark scrollbars */
+.kf-ruler:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shutter curtain: closes and opens once per exposure. */
+@keyframes kf-curtain {
+  0% { opacity: 1; }
+  45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes kf-reticle {
+  from { transform: translate(-50%, -50%) scale(1.45); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+@keyframes kf-sheet {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+.kf-curtain { animation: kf-curtain 150ms linear both; }
+.kf-reticle { animation: kf-reticle 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.kf-sheet { animation: kf-sheet 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }

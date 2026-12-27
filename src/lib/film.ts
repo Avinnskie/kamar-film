@@ -1,8 +1,12 @@
-import { getLook } from "@/data/presets";
-import type { Drawable, FrameStyle, Preset, RenderSettings } from "@/data/types";
+import type { AspectChoice, Drawable, Preset, RenderSettings } from "@/data/types";
+import { drawDecor, decorKey } from "./film-decor";
+import { FilmEngine } from "./film-gl";
+import { cameraShake, composeLayout, coverMap, isDrawable, outputRatio, sizeFor, sourceSize } from "./film-layout";
+import { filmParams, type LookParams } from "./film-params";
+
+export { isDrawable, outputRatio, sizeFor, sourceSize };
 
 type Ctx = CanvasRenderingContext2D;
-type Area = { x: number; y: number; w: number; h: number; edge: number };
 
 export interface RenderOptions {
   time?: number;
@@ -10,365 +14,253 @@ export interface RenderOptions {
   overlay?: Drawable | null;
   mirror?: boolean;
   date?: Date;
-  /** Letterbox the image into the preset aspect ratio inside the canvas. */
-  aspect?: boolean;
+  /** Identifies the current video frame, so it is uploaded to the GPU only once. */
+  frame?: number;
 }
 
-export const context = (canvas: HTMLCanvasElement) =>
-  canvas.getContext("2d", { alpha: false, willReadFrequently: true }) as Ctx;
+export const context = (canvas: HTMLCanvasElement) => canvas.getContext("2d", { alpha: false }) as Ctx;
 
-export function sourceSize(source: Drawable) {
-  const media = source as HTMLVideoElement & HTMLImageElement;
-  return {
-    width: media.videoWidth || media.naturalWidth || source.width,
-    height: media.videoHeight || media.naturalHeight || source.height,
-  };
+/* ---------- GPU lab: prints, thumbnails and recordings ---------- */
+
+let lab: FilmEngine | null | undefined;
+
+function getLab() {
+  if (lab === undefined) lab = FilmEngine.create(document.createElement("canvas"));
+  return lab;
 }
 
-export function isDrawable(source: Drawable | null | undefined): source is Drawable {
-  if (!source) return false;
-  if (source instanceof HTMLVideoElement) return source.readyState >= 2 && source.videoWidth > 0;
-  const { width, height } = sourceSize(source);
-  return width > 0 && height > 0;
-}
+export const hasGPU = () => Boolean(getLab());
 
-function presetRatio(preset: Preset, width: number, height: number) {
-  if (preset.sequence) return preset.sequence === 2 ? 1.45 : preset.sequence === 3 ? .8 : 1;
-  return preset.ratio || width / height;
-}
-
-export function sizeFor(source: Drawable, preset: Preset, maxEdge: number): [number, number] {
-  const { width, height } = sourceSize(source);
-  const ratio = presetRatio(preset, width, height);
-  const long = Math.min(maxEdge, Math.max(width, height));
-  // Even dimensions are compatible with video encoders.
-  return [ratio >= 1 ? long : long * ratio, ratio >= 1 ? long / ratio : long]
-    .map((value) => Math.max(2, Math.floor(value / 2) * 2)) as [number, number];
-}
-
-function cover(ctx: Ctx, source: Drawable, x: number, y: number, width: number, height: number,
-  { zoom = 1, shift = 0, mirror = false } = {}) {
-  const size = sourceSize(source);
-  const scale = Math.max(width / size.width, height / size.height) * zoom;
-  const sw = width / scale;
-  const sh = height / scale;
-  const sx = Math.max(0, Math.min(size.width - sw, (size.width - sw) * (.5 + shift)));
-  const sy = (size.height - sh) / 2;
-  ctx.save();
-  if (mirror) {
-    ctx.translate(x * 2 + width, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(source, sx, sy, sw, sh, x, y, width, height);
-  ctx.restore();
-}
-
-function frameArea(width: number, height: number, frame: FrameStyle | undefined): Area {
-  const edge = Math.min(width, height);
-  const ratios: Partial<Record<FrameStyle, number>> = { instant: .065, slide: .095, sprocket: .105, black: .032, paper: .045 };
-  const border = edge * (frame ? ratios[frame] || 0 : 0);
-  const bottom = frame === "instant" ? edge * .17 : border;
-  return { x: border, y: border, w: width - 2 * border, h: height - border - bottom, edge };
-}
-
-function positions(area: Area, count: number) {
-  const { x, y, w, h, edge } = area;
-  const columns = count === 3 ? 1 : 2;
-  const rows = Math.ceil(count / columns);
-  const gap = edge * .018;
-  const cellWidth = (w - (columns - 1) * gap) / columns;
-  const cellHeight = (h - (rows - 1) * gap) / rows;
-  return Array.from({ length: count }, (_, index) => [
-    x + (index % columns) * (cellWidth + gap),
-    y + Math.floor(index / columns) * (cellHeight + gap),
-    cellWidth, cellHeight,
-  ] as [number, number, number, number]);
-}
-
-function toneTable(points: [number, number][]) {
-  const table = new Float32Array(256);
-  for (let i = 1; i < points.length; i++) {
-    const [inputStart, outputStart] = points[i - 1];
-    const [inputEnd, outputEnd] = points[i];
-    const slope = (outputEnd - outputStart) / (inputEnd - inputStart);
-    for (let input = inputStart; input <= inputEnd; input++) {
-      table[input] = outputStart + (input - inputStart) * slope - input;
-    }
-  }
-  return table;
-}
-
-const compactTone = toneTable([[0, 0], [24, 13], [55, 39], [100, 85], [148, 142], [195, 195], [232, 230], [255, 247]]);
-const rangefinderTone = toneTable([[0, 3], [30, 26], [64, 62], [110, 111], [160, 164], [200, 201], [233, 227], [255, 244]]);
-
-const exposureCache = new Map<number, Float32Array>();
-function exposureTable(exposure: number) {
-  const cached = exposureCache.get(exposure);
-  if (cached) return cached;
-  const gain = 2 ** (exposure / 100);
-  const table = new Float32Array(256);
-  for (let level = 0; level < table.length; level++) {
-    const sRGB = level / 255;
-    const linear = sRGB <= .04045 ? sRGB / 12.92 : ((sRGB + .055) / 1.055) ** 2.4;
-    const exposed = linear * gain / (1 + linear * Math.max(0, gain - 1));
-    table[level] = 255 * (exposed <= .0031308 ? exposed * 12.92 : 1.055 * exposed ** (1 / 2.4) - .055);
-  }
-  if (exposureCache.size > 64) exposureCache.clear();
-  exposureCache.set(exposure, table);
-  return table;
-}
-
-const gels: Record<string, [number, number, number]> = {
-  red: [25, -5, -5], blue: [-8, 4, 25], green: [-8, 22, -5], yellow: [18, 12, -10],
-};
-
-function stylePixels(ctx: Ctx, area: Area, preset: Preset, settings: RenderSettings, time: number) {
-  const x = Math.ceil(area.x);
-  const y = Math.ceil(area.y);
-  const width = Math.floor(area.w) - 1;
-  const height = Math.floor(area.h) - 1;
-  if (width < 4 || height < 4) return;
-
-  const data = ctx.getImageData(x, y, width, height);
-  const pixels = data.data;
-  const [saturation, contrast, lift, warmth, tint, grain, vignette] = getLook(preset, settings.profile);
-  const amount = settings.intensity / 100;
-  const lens = settings.lens;
-  const compact = preset.effect === "compact" && amount > 0;
-  const rangefinder = preset.effect === "rangefinder" && amount > 0;
-  const infrared = preset.effect === "infrared";
-  const vhs = preset.effect === "vhs";
-  const dv = preset.effect === "dv";
-  const prism = lens === "prism";
-  const fisheye = lens === "fish-wide" || lens === "fish-circle";
-  const warp = fisheye ? -.64 : (preset.warp || 0) * amount;
-  const apertureBlur = (settings.apertureBlur || 0) * width * .012;
-  const shutterTrail = Math.round((settings.shutterTrail || 0) * width * .002);
-  const grainScale = grain * amount + (settings.isoNoise || 0);
-  const original = prism || warp || vhs || dv || apertureBlur || shutterTrail ? new Uint8ClampedArray(pixels) : pixels;
-  const c = 1 + (contrast - 1) * amount - (lens === "nd" ? .17 : 0);
-  const s = 1 + (saturation - 1) * amount;
-  const exposure = settings.exposure ? exposureTable(Math.round(settings.exposure)) : null;
-  const temp = warmth * amount + settings.warmth * .4;
-  const tone = tint * amount + settings.tint * .35;
-  const black = lift * amount + (lens === "nd" ? 8 : 0);
-  const sep = Math.max(2, Math.round(width * (prism ? .018 : .009)));
-  const flash = gels[lens] || [0, 0, 0];
-  const filmFlicker = preset.effect && ["film", "super8", "projector"].includes(preset.effect)
-    ? Math.sin(time * .082) * (preset.effect === "projector" ? 12 : 5) * amount : 0;
-  let noise = (104729 + Math.floor(time / 62) * 7507) | 0;
-
-  for (let row = 0; row < height; row++) {
-    const dy = row / (height - 1) * 2 - 1;
-    const lineShift = vhs ? Math.round(Math.sin(row * .071 + time * .014) * width * .014 * amount) : 0;
-    const scan = (vhs || dv) && row % (vhs ? 3 : 2) === 0 ? -17 * amount : 0;
-    const rowOffset = row * width * 4;
-    for (let col = 0; col < width; col++) {
-      const dx = col / (width - 1) * 2 - 1;
-      const edge = dx * dx + dy * dy;
-      const target = rowOffset + col * 4;
-      if (lens === "fish-circle" && edge > .96) {
-        pixels[target] = 12;
-        pixels[target + 1] = 12;
-        pixels[target + 2] = 12;
-        continue;
-      }
-      const scale = warp ? 1 + warp * (edge / 2) : 1;
-      const iy = warp ? Math.max(0, Math.min(height - 1, Math.round((dy * scale + 1) * (height - 1) / 2))) : row;
-      const ix = warp || lineShift
-        ? Math.max(0, Math.min(width - 1, Math.round((dx * scale + 1) * (width - 1) / 2) + lineShift))
-        : col;
-      const chroma = prism || vhs ? Math.round(sep * Math.min(1, edge) * (prism ? 1 : amount)) : 0;
-      const base = iy * width * 4;
-      let red = original[base + Math.max(0, ix - chroma) * 4];
-      let green = original[base + ix * 4 + 1];
-      let blue = original[base + Math.min(width - 1, ix + chroma) * 4 + 2];
-      if (apertureBlur || shutterTrail) {
-        const radialBlur = Math.round(Math.max(0, edge - .12) * apertureBlur);
-        const spread = radialBlur + shutterTrail;
-        if (spread) {
-          const left = (Math.max(0, iy - radialBlur) * width + Math.max(0, ix - spread)) * 4;
-          const right = (Math.min(height - 1, iy + radialBlur) * width + Math.min(width - 1, ix + spread)) * 4;
-          red = .50 * red + .25 * (original[left] + original[right]);
-          green = .50 * green + .25 * (original[left + 1] + original[right + 1]);
-          blue = .50 * blue + .25 * (original[left + 2] + original[right + 2]);
-        }
-      }
-      if (exposure) {
-        red = exposure[Math.round(red)];
-        green = exposure[Math.round(green)];
-        blue = exposure[Math.round(blue)];
-      }
-      if (infrared) {
-        const foliage = Math.max(0, green - blue) * amount;
-        const ochre = settings.profile === "Earth IR";
-        red += foliage * (ochre ? .84 : 1.20);
-        green -= foliage * (ochre ? .58 : .93);
-        blue += foliage * (ochre ? .04 : .66);
-      }
-      const luma = red * .213 + green * .715 + blue * .072;
-      let color = s;
-      let grade = 0;
-      let greenBias = 0;
-      if (compact) {
-        const reds = Math.max(0, red - Math.max(green, blue)) / 255;
-        const blues = Math.max(0, blue - Math.max(red, green)) / 255;
-        const yellows = Math.max(0, Math.min(red, green) - blue) / 255;
-        const highlights = Math.max(0, luma - 185) / 70;
-        color += amount * (.56 * reds + .52 * blues - .16 * yellows - .10 * highlights);
-        grade = amount * (compactTone[Math.max(0, Math.min(255, Math.round(luma)))] - 5 * reds - 15 * blues + 16 * yellows);
-      } else if (rangefinder) {
-        const midtones = 1 - Math.abs(luma / 128 - 1);
-        color -= amount * .10 * Math.max(0, (luma - 150) / 105);
-        grade = amount * rangefinderTone[Math.max(0, Math.min(255, Math.round(luma)))];
-        greenBias = amount * 5 * midtones;
-      }
-      noise = (Math.imul(noise, 1664525) + 1013904223) | 0;
-      const texture = ((noise >>> 21) / 1024 - 1) * grainScale * (1.3 - luma / 410);
-      const light = 1 - Math.max(0, edge - .12) * .5 * vignette * amount;
-      const offset = black + texture + scan + filmFlicker;
-      const gradedLuma = luma + grade;
-      pixels[target] = ((gradedLuma + (red - luma) * color - 128) * c + 128) * light + offset + temp + tone * .55 + flash[0];
-      pixels[target + 1] = ((gradedLuma + (green - luma) * color - 128) * c + 128) * light + offset - tone + flash[1] + greenBias;
-      pixels[target + 2] = ((gradedLuma + (blue - luma) * color - 128) * c + 128) * light + offset - temp + tone * .32 + flash[2];
-    }
-  }
-  ctx.putImageData(data, x, y);
-
-  if (lens === "star") {
-    const step = Math.max(1, Math.floor(Math.min(width, height) / 14));
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (let row = step; row < height - step; row += step) {
-      for (let col = step; col < width - step; col += step) {
-        const i = (row * width + col) * 4;
-        if (pixels[i] < 232 || pixels[i + 1] < 225 || pixels[i + 2] < 210) continue;
-        if (pixels[i - 4 * step] > 218 && pixels[i + 4 * step] > 218) continue;
-        const radius = step * .7;
-        const glow = ctx.createRadialGradient(x + col, y + row, 0, x + col, y + row, radius);
-        glow.addColorStop(0, "#fff6cf");
-        glow.addColorStop(1, "#fff6cf00");
-        ctx.strokeStyle = glow;
-        ctx.lineWidth = Math.max(1, step / 14);
-        ctx.beginPath();
-        ctx.moveTo(x + col - radius, y + row);
-        ctx.lineTo(x + col + radius, y + row);
-        ctx.moveTo(x + col, y + row - radius);
-        ctx.lineTo(x + col, y + row + radius);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-}
-
+/** Renders one finished frame into a 2D canvas, on the GPU when possible. */
 export function render(canvas: HTMLCanvasElement, source: Drawable, preset: Preset, settings: RenderSettings, options: RenderOptions = {}) {
-  const { time = 0, shots = [], overlay, mirror = false, date = new Date(), aspect = false } = options;
   const { width, height } = canvas;
-  const ctx = context(canvas);
-  const frame = settings.frame === "auto" ? preset.frame : settings.frame;
-  const area = frameArea(width, height, frame);
-  if (aspect) {
-    const size = sourceSize(source);
-    const ratio = presetRatio(preset, size.width, size.height);
-    if (area.w / area.h > ratio) {
-      const newWidth = area.h * ratio;
-      area.x += (area.w - newWidth) / 2;
-      area.w = newWidth;
-    } else {
-      const newHeight = area.w / ratio;
-      area.y += (area.h - newHeight) / 2;
-      area.h = newHeight;
-    }
+  const engine = getLab();
+  if (engine?.draw(width, height, source, preset, settings, options)) {
+    context(canvas).drawImage(engine.canvas, 0, engine.canvas.height - height, width, height, 0, 0, width, height);
+    return;
   }
-  const { x, y, w, h, edge } = area;
-  ctx.fillStyle = frame && ["instant", "slide", "paper"].includes(frame) ? "#eee6d4" : "#0b0b0a";
-  ctx.fillRect(0, 0, width, height);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-
-  const shift = preset.motion && time ? Math.sin(time / 175) * .43
-    : settings.jitter || (preset.effect && ["super8", "projector"].includes(preset.effect)) ? Math.sin(time / 47) * .15 : 0;
-  const zoom = (preset.motion ? 1.18 : shift ? 1.07 : 1) * (settings.zoom || 1);
-  if (preset.sequence) {
-    positions(area, preset.sequence).forEach((rect, i) => {
-      const shot = shots[i];
-      if (shot || i === shots.length) cover(ctx, shot || source, ...rect, { zoom, shift, mirror: shot ? false : mirror });
-      else {
-        ctx.fillStyle = "#1c1b18";
-        ctx.fillRect(...rect);
-        ctx.font = `${edge * .055}px ui-monospace, monospace`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = "#77715f";
-        ctx.fillText(String(i + 1).padStart(2, "0"), rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
-      }
-    });
-  } else {
-    cover(ctx, source, x, y, w, h, { zoom, shift, mirror });
-  }
-  if (overlay) {
-    ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = .55;
-    cover(ctx, overlay, x, y, w, h);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
-  }
-
-  if (preset.bloom && !preset.sequence) {
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = preset.bloom * .4 * settings.intensity / 100;
-    ctx.filter = `blur(${Math.max(1, edge * .008)}px)`;
-    cover(ctx, source, x, y, w, h, { zoom: zoom + .03, shift, mirror });
-    ctx.restore();
-  }
-  stylePixels(ctx, area, preset, settings, time);
-  const leak = Math.min(.85, (preset.look[7] || 0) * settings.intensity / 100 + settings.leak / 125);
-  if (leak) {
-    const gradient = ctx.createLinearGradient(x, y + h, x + w * .64, y + h * .19);
-    gradient.addColorStop(0, `rgba(255, 72, 14, ${leak})`);
-    gradient.addColorStop(.37, `rgba(255, 138, 52, ${leak * .48})`);
-    gradient.addColorStop(1, "#ff8b0900");
-    ctx.globalCompositeOperation = "screen";
-    ctx.fillStyle = gradient;
-    ctx.fillRect(x, y, w, h);
-    ctx.globalCompositeOperation = "source-over";
-  }
-  if (settings.stamp || preset.stamp) {
-    ctx.fillStyle = "#ffb068";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "alphabetic";
-    ctx.font = `600 ${Math.round(edge * .041)}px ui-monospace, monospace`;
-    const stamp = date.toLocaleDateString("en-GB", { year: "2-digit", month: "2-digit", day: "2-digit" }).replaceAll("/", "·");
-    ctx.fillText(stamp, x + w - edge * .043, y + h - edge * .043);
-  }
-  ctx.restore();
-  if (frame === "sprocket") {
-    ctx.fillStyle = "#b2a897";
-    for (let i = 0; i < 8; i++) {
-      const left = (i + .28) * width / 8;
-      const hole = Math.max(2, width / 16);
-      ctx.fillRect(left, y * .26, hole, y * .31);
-      ctx.fillRect(left, height - y * .57, hole, y * .31);
-    }
-  }
+  renderSoftware(canvas, source, preset, settings, options);
 }
+
+/** Releases the large buffers a full-size print needed. */
+export function releasePrint(source?: Drawable) {
+  lab?.trim(source);
+}
+
+/* ---------- viewfinder ---------- */
+
+export interface Surface {
+  kind: "gpu" | "cpu";
+  draw: (width: number, height: number, source: Drawable, preset: Preset, settings: RenderSettings, options: RenderOptions) => void;
+}
+
+const surfaces = new WeakMap<HTMLCanvasElement, Surface>();
+
+/** Binds the visible canvas straight to the GPU: no copies between the sensor and the screen. */
+export function surfaceFor(canvas: HTMLCanvasElement): Surface {
+  const existing = surfaces.get(canvas);
+  if (existing) return existing;
+  const engine = FilmEngine.create(canvas);
+  const resize = (width: number, height: number) => {
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+  };
+  const surface: Surface = engine
+    ? { kind: "gpu", draw: (width, height, ...rest) => { if (engine.ready) { resize(width, height); engine.draw(width, height, ...rest); } } }
+    : { kind: "cpu", draw: (width, height, ...rest) => { resize(width, height); renderSoftware(canvas, ...rest); } };
+  surfaces.set(canvas, surface);
+  return surface;
+}
+
+/* ---------- stills ---------- */
 
 /** Copies the current frame of a source into a standalone canvas. */
-export function snapshot(source: Drawable, mirror: boolean, maxEdge = 2048) {
+export function snapshot(source: Drawable, mirror: boolean, maxEdge = 4096) {
   const canvas = document.createElement("canvas");
   const { width, height } = sourceSize(source);
   const scale = Math.min(1, maxEdge / Math.max(width, height));
   canvas.width = Math.max(2, Math.round(width * scale));
   canvas.height = Math.max(2, Math.round(height * scale));
-  cover(context(canvas), source, 0, 0, canvas.width, canvas.height, { mirror });
+  const ctx = context(canvas);
+  ctx.imageSmoothingQuality = "high";
+  if (mirror) {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 
-/** Draws a canvas into another canvas with object-fit: cover. */
-export function drawCover(target: HTMLCanvasElement, source: Drawable) {
-  cover(context(target), source, 0, 0, target.width, target.height);
+/** Average brightness (0–1) around a point of the source, for tap metering. */
+export function meterAt(source: Drawable, x: number, y: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  if (!ctx) return .45;
+  const { width, height } = sourceSize(source);
+  const side = Math.min(width, height) * .16;
+  const clamp = (value: number, max: number) => Math.max(0, Math.min(max - side, value - side / 2));
+  ctx.drawImage(source, clamp(x * width, width), clamp(y * height, height), side, side, 0, 0, 16, 16);
+  const { data } = ctx.getImageData(0, 0, 16, 16);
+  let sum = 0;
+  for (let index = 0; index < data.length; index += 4) sum += data[index] * .213 + data[index + 1] * .715 + data[index + 2] * .072;
+  return sum / (16 * 16 * 255);
 }
+
+/* ---------- Canvas 2D fallback ---------- */
+
+function toLinear(value: number) {
+  return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+}
+
+function exposureTable(gain: number, balance: number) {
+  const table = new Float32Array(256);
+  for (let level = 0; level < 256; level++) {
+    const linear = toLinear(level / 255);
+    const exposed = Math.min(1, linear * gain * balance / (1 + linear * Math.max(0, gain - 1)));
+    table[level] = 255 * (exposed <= .0031308 ? exposed * 12.92 : 1.055 * exposed ** (1 / 2.4) - .055);
+  }
+  return table;
+}
+
+const smooth = (from: number, to: number, value: number) => {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+function developPixel(rgb: Float32Array, look: LookParams) {
+  const { amount, mix, shadows, highlights, greens, blues } = look;
+  if (amount <= 0) return;
+  let [r, g, b] = rgb;
+  const blend = 1 - amount;
+  [r, g, b] = [
+    r * blend + (mix[0] * r + mix[1] * g + mix[2] * b) * amount,
+    g * blend + (mix[3] * r + mix[4] * g + mix[5] * b) * amount,
+    b * blend + (mix[6] * r + mix[7] * g + mix[8] * b) * amount,
+  ];
+  const green = Math.max(0, g - Math.max(r, b)) / 255 * 2.6 * amount;
+  const blue = Math.max(0, b - Math.max(r, g)) / 255 * 2.6 * amount;
+  r += green * greens[0] + blue * blues[0];
+  g += green * greens[1] + blue * blues[1];
+  b += green * greens[2] + blue * blues[2];
+  const luma = r * .213 + g * .715 + b * .072;
+  const s = 1 + (look.saturation - 1) * amount;
+  const k = 1 + (look.contrast - 1) * amount;
+  const base = (luma - 128) * k + 128 + look.lift * amount;
+  const warm = look.warmth * amount;
+  const tint = look.tint * amount;
+  const low = (1 - smooth(0, 150, base)) * amount;
+  const high = smooth(95, 255, base) * amount;
+  rgb[0] = base + (r - luma) * s * k + warm + tint * .55 + low * shadows[0] + high * highlights[0];
+  rgb[1] = base + (g - luma) * s * k - tint + low * shadows[1] + high * highlights[1];
+  rgb[2] = base + (b - luma) * s * k - warm + tint * .32 + low * shadows[2] + high * highlights[2];
+}
+
+const scratch = { canvas: null as HTMLCanvasElement | null };
+
+/** Same colour science with lens warps, glow, leaks and tape effects reduced to what a CPU can afford. */
+function renderSoftware(canvas: HTMLCanvasElement, source: Drawable, preset: Preset, settings: RenderSettings, options: RenderOptions) {
+  const { time = 0, shots = [], overlay, mirror = false, date = new Date() } = options;
+  const { width, height } = canvas;
+  const ctx = context(canvas);
+  const layout = composeLayout(width, height, preset, settings);
+  const { area, cells } = layout;
+  const film = filmParams(preset, settings);
+  const { shift, zoom } = cameraShake(preset, settings, time);
+  scratch.canvas ??= document.createElement("canvas");
+  const work = scratch.canvas;
+  if (work.width !== area.w || work.height !== area.h) {
+    work.width = area.w;
+    work.height = area.h;
+  }
+  const paint = work.getContext("2d", { alpha: false, willReadFrequently: true }) as Ctx;
+  const place = (item: Drawable, x: number, y: number, w: number, h: number, flip: boolean, scale: number) => {
+    const size = sourceSize(item);
+    const [mx, my, mw, mh] = coverMap(item, w / h, { zoom: scale, shift });
+    paint.save();
+    if (flip) {
+      paint.translate(x * 2 + w, 0);
+      paint.scale(-1, 1);
+    }
+    paint.drawImage(item, mx * size.width, my * size.height, mw * size.width, mh * size.height, x, y, w, h);
+    paint.restore();
+  };
+  paint.fillStyle = "#131210";
+  paint.fillRect(0, 0, area.w, area.h);
+  if (cells.length) {
+    cells.forEach(([x, y, w, h], index) => {
+      const shot = shots[index];
+      if (shot || index === shots.length) place(shot ?? source, x * area.w, y * area.h, w * area.w, h * area.h, shot ? false : mirror, shot ? 1 : zoom);
+    });
+  } else place(source, 0, 0, area.w, area.h, mirror, zoom);
+  if (overlay) {
+    paint.globalCompositeOperation = "screen";
+    paint.globalAlpha = .6;
+    place(overlay, 0, 0, area.w, area.h, false, 1);
+    paint.globalAlpha = 1;
+    paint.globalCompositeOperation = "source-over";
+  }
+
+  const image = paint.getImageData(0, 0, area.w, area.h);
+  const { data } = image;
+  const gain = 2 ** film.exposure;
+  const tables = [2 ** (film.warmth * .0105), 1, 2 ** (-film.warmth * .0125)].map((balance) => exposureTable(gain, balance));
+  const pixel = new Float32Array(3);
+  let noise = (104729 + Math.floor(time / 62) * 7507) | 0;
+  for (let row = 0, at = 0; row < area.h; row++) {
+    const dy = row / (area.h - 1) * 2 - 1;
+    for (let col = 0; col < area.w; col++, at += 4) {
+      const dx = col / (area.w - 1) * 2 - 1;
+      const edge = dx * dx + dy * dy;
+      pixel[0] = tables[0][data[at]];
+      pixel[1] = tables[1][data[at + 1]];
+      pixel[2] = tables[2][data[at + 2]];
+      if (film.gelAmount) {
+        const force = .3 + .62 * Math.exp(-edge * .8);
+        const side = smooth(-.35, .35, dx);
+        for (let c = 0; c < 3; c++) {
+          const gel = film.gel[c] * (1 - side) + film.gelAlt[c] * side;
+          pixel[c] = pixel[c] * (1 - force) + (pixel[c] * (gel * 1.28 + .1) + gel * 30) * force;
+        }
+      }
+      developPixel(pixel, film.base);
+      developPixel(pixel, film.filter);
+      noise = (Math.imul(noise, 1664525) + 1013904223) | 0;
+      const grain = ((noise >>> 21) / 1024 - 1) * film.grain;
+      const light = 1 - Math.max(0, edge - .12) * .5 * film.vignette;
+      for (let c = 0; c < 3; c++) {
+        data[at + c] = (pixel[c] * (1 - film.fade * .26) + film.fade * 42) * light + grain;
+      }
+    }
+  }
+  paint.putImageData(image, 0, 0);
+  ctx.fillStyle = layout.background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(work, area.x, area.y);
+  if (film.leak > 0) {
+    const { x, y, w, h } = area;
+    const gradient = ctx.createLinearGradient(x, y + h, x + w * .64, y + h * .19);
+    gradient.addColorStop(0, `rgba(255,72,14,${film.leak})`);
+    gradient.addColorStop(.37, `rgba(255,138,52,${film.leak * .48})`);
+    gradient.addColorStop(1, "rgba(255,139,9,0)");
+    ctx.globalCompositeOperation = "screen";
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalCompositeOperation = "source-over";
+  }
+  const decor = { width, height, layout, preset, settings, date, filled: shots.length };
+  const key = decorKey(decor);
+  if (key) {
+    if (softDecor.key !== key) {
+      softDecor.canvas = drawDecor(decor);
+      softDecor.key = key;
+    }
+    ctx.drawImage(softDecor.canvas!, 0, 0);
+  }
+}
+
+const softDecor = { key: "", canvas: null as HTMLCanvasElement | null };
+
+export type { AspectChoice };

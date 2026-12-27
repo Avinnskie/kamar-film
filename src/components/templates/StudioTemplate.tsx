@@ -1,25 +1,31 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { ApertureMark, DialogSheet, Icon, PillButton, StatusDot } from "@/components/atoms";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { ApertureMark, DialogSheet, PillButton, StatusDot } from "@/components/atoms";
 import {
-  CameraDeck,
-  CameraTopBar,
-  DriveSheet,
-  EffectsSheet,
-  FilmLibraryPanel,
-  GallerySheet,
-  QuickMenuSheet,
-  ScreenFlashOverlay,
-  Viewfinder,
+  CameraDeck, CameraTopBar, DriveSheet, EffectsSheet, FilmLibraryPanel, GallerySheet, QuickMenuSheet,
+  ScreenFlashOverlay, StudioSidebar, Viewfinder,
 } from "@/components/organisms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
+/** Offline support in production only; in development a cached bundle would hide code changes. */
+function useServiceWorker() {
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    if (process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      return;
+    }
+    navigator.serviceWorker.getRegistrations()
+      .then((registrations) => registrations.forEach((registration) => registration.unregister()))
+      .catch(() => undefined);
+  }, []);
+}
+
 /**
- * Primary Kamar Film workspace template:
- * - Mobile: full-viewport obsidian darkroom camera shell with bottom sheets.
- * - Desktop: balanced two-column camera console + live Film Library sidebar.
+ * One screen: viewfinder, then controls. On wide screens the film rack and
+ * effects move into a sidebar. The accent colour is the label of the loaded film.
  */
 export function StudioTemplate() {
   const camera = useCamera();
@@ -27,62 +33,56 @@ export function StudioTemplate() {
   const gallery = useGallery();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const importInputRef = useRef<HTMLInputElement | null>(null);
-
   const triggerImport = () => importInputRef.current?.click();
 
-  // Close mobile library sheet automatically if resized to desktop where sidebar is visible.
-  useEffect(() => {
-    if (isDesktop && camera.sheet === "library") {
-      camera.closeSheet();
-    }
-  }, [isDesktop, camera]);
+  useServiceWorker();
 
-  // Register lightweight PWA service worker.
+  // The rack and effects are part of the sidebar on desktop, so their sheets are redundant there.
+  const { sheet, closeSheet, setTray } = camera;
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-    }
-  }, []);
+    if (!isDesktop || (sheet !== "library" && sheet !== "effects")) return;
+    setTray(sheet === "library" ? "film" : "effects");
+    closeSheet();
+  });
 
   // Notify when Drive OAuth callback returns a status message.
   useEffect(() => {
-    if (drive.message) {
-      camera.notify(drive.message);
-    }
+    if (drive.message) camera.notify(drive.message);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drive.message]);
 
-  // Desktop keyboard shortcuts when no sheet or input is active.
+  // Keyboard shortcuts when no sheet or input is active.
+  const cameraRef = useRef(camera);
+  useEffect(() => { cameraRef.current = camera; });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (camera.sheet) return;
-      const target = event.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-
-      if (event.code === "Space") {
+      const current = cameraRef.current;
+      if (current.sheet || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const tag = (event.target as HTMLElement | null)?.tagName ?? "";
+      const key = event.key.toLowerCase();
+      if (key === "v" && tag !== "SELECT") current.setMode(current.mode === "photo" ? "video" : "photo");
+      else if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      else if (event.code === "Space" && tag !== "BUTTON") {
         event.preventDefault();
-        camera.capture();
-      } else if (event.key.toLowerCase() === "f") {
-        camera.cycleFlash();
-      } else if (event.key.toLowerCase() === "b" && camera.bracketAvailable) {
-        camera.toggleBracket();
-      } else if (event.key.toLowerCase() === "g") {
-        camera.setEffect("grid", !camera.effects.grid);
-      } else if (event.key.toLowerCase() === "c" && camera.sourceKind !== "none") {
-        camera.toggleCompare();
+        current.capture();
+      } else if (key === "f") current.cycleFlash();
+      else if (key === "b" && current.bracketAvailable) current.toggleBracket();
+      else if (key === "g") current.setEffect("grid", !current.effects.grid);
+      else if (key === "c" && current.sourceKind !== "none") current.toggleCompare();
+      else if (key === "arrowright" || key === "arrowleft") {
+        const index = current.presets.indexOf(current.preset) + (key === "arrowright" ? 1 : -1);
+        const next = current.presets[(index + current.presets.length) % current.presets.length];
+        if (!current.locked) current.selectPreset(next);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [camera]);
+  }, []);
 
   return (
-    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-[#090908] text-[#F5F3EE]">
-      {/* Front-camera / fallback Retina Flash & Ring Light illumination */}
+    <div style={{ "--film": camera.preset.color } as CSSProperties} className="relative flex h-dvh w-full flex-col overflow-hidden bg-black text-paper">
       <ScreenFlashOverlay />
 
-      {/* Hidden real photo importer */}
       <input
         ref={importInputRef}
         type="file"
@@ -95,93 +95,46 @@ export function StudioTemplate() {
         }}
       />
 
-      <div className="mx-auto flex h-full w-full max-w-[520px] flex-col px-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] [padding-top:max(0.5rem,env(safe-area-inset-top))] lg:max-w-[1320px] lg:px-6 lg:py-4">
-        {/* Desktop Studio Header */}
-        <header className="hidden items-center justify-between pb-3.5 lg:flex">
-          <div className="flex items-center gap-2.5">
-            <ApertureMark className="h-6 w-6 text-[#F5F3EE]" />
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="text-[15px] font-semibold tracking-tight text-[#F5F3EE]">Kamar Film</h1>
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#7A766E]">
-                Kamera Analog
-              </span>
-            </div>
+      <div className="mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col [padding-bottom:max(0.5rem,env(safe-area-inset-bottom))] [padding-left:env(safe-area-inset-left)] [padding-right:env(safe-area-inset-right)] [padding-top:env(safe-area-inset-top)] lg:max-w-[1440px] lg:px-5 lg:pb-5">
+        <header className="hidden h-16 shrink-0 items-center justify-between lg:flex">
+          <div className="flex items-center gap-3">
+            <ApertureMark className="h-7 w-7 text-paper" />
+            <h1 className="text-lg font-semibold tracking-tight">Kamar Film</h1>
           </div>
-
           <div className="flex items-center gap-2">
-            <PillButton size="sm" variant="outline" disabled={camera.locked} onClick={triggerImport}>
-              <Icon name="upload" className="h-3.5 w-3.5" />
-              Impor Foto
-            </PillButton>
-
+            <PillButton disabled={camera.locked} onClick={triggerImport}>Impor foto</PillButton>
             <PillButton
-              size="sm"
-              variant="outline"
               disabled={Boolean(camera.recording)}
               onClick={() => {
                 if (gallery.latest) gallery.open(gallery.latest.id);
                 camera.openSheet("gallery");
               }}
             >
-              <Icon name="gallery" className="h-3.5 w-3.5" />
               Galeri
-              {gallery.shots.length > 0 && (
-                <span className="rounded-full bg-[#E2B86B]/20 px-1.5 py-0.5 text-[9px] text-[#E2B86B] tabular-nums">
-                  {gallery.shots.length}
-                </span>
-              )}
+              {gallery.shots.length > 0 && <span className="tabular-nums text-film">{gallery.shots.length}</span>}
             </PillButton>
-
-            <PillButton
-              size="sm"
-              variant="outline"
-              active={drive.connected}
-              onClick={() => camera.openSheet("drive")}
-            >
+            <PillButton onClick={() => camera.openSheet("drive")}>
               <StatusDot tone={drive.connected ? "live" : "muted"} />
               Google Drive
             </PillButton>
           </div>
         </header>
 
-        {/* Main Studio Grid */}
-        <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_368px] lg:gap-5 xl:grid-cols-[minmax(0,1fr)_396px]">
-          {/* Primary Camera Console */}
-          <section
-            aria-label="Kamera utama"
-            className="flex min-h-0 flex-col lg:rounded-[28px] lg:border lg:border-white/[0.08] lg:bg-[#0E0E0C] lg:p-3.5 lg:shadow-[0_24px_70px_rgba(0,0,0,0.65)]"
-          >
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <section aria-label="Kamera" className="flex min-h-0 flex-col">
             <CameraTopBar onImportClick={triggerImport} />
-            <div className="mt-1.5 flex min-h-0 flex-1 flex-col">
-              <Viewfinder onImportClick={triggerImport} />
-            </div>
-            <CameraDeck />
+            <Viewfinder onImportClick={triggerImport} />
+            <div className="lg:mx-auto lg:w-full lg:max-w-[620px]"><CameraDeck /></div>
           </section>
-
-          {/* Desktop Persistent Film Library Sidebar */}
-          <aside
-            aria-label="Rak film"
-            className="hidden min-h-0 flex-col overflow-hidden rounded-[28px] border border-white/[0.08] bg-[#0E0E0C] shadow-[0_24px_70px_rgba(0,0,0,0.55)] lg:flex"
-          >
-            <FilmLibraryPanel />
-          </aside>
+          <StudioSidebar />
         </main>
       </div>
 
-      {/* Mobile Film Library Sheet */}
       {!isDesktop && (
-        <DialogSheet
-          open={camera.sheet === "library"}
-          size="md"
-          title="Rak Film"
-          subtitle={`${camera.preset.name} · ${camera.preset.reference}`}
-          onClose={camera.closeSheet}
-        >
-          <FilmLibraryPanel compactHeader onPick={camera.closeSheet} />
+        <DialogSheet open={camera.sheet === "library"} title="Rak film" subtitle={`${camera.presets.length} film untuk ${camera.mode === "photo" ? "foto" : "video"}`} onClose={camera.closeSheet}>
+          <FilmLibraryPanel onPick={camera.closeSheet} />
         </DialogSheet>
       )}
-
-      {/* Modal Sheets */}
       <EffectsSheet />
       <GallerySheet />
       <DriveSheet />
