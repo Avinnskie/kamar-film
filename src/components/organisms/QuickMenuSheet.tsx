@@ -1,131 +1,74 @@
 "use client";
 
-import { DialogSheet, Icon, PillButton, StatusDot, ToggleSwitch } from "@/components/atoms";
+import { DialogSheet, Icon, StatusDot, ToggleSwitch, type IconName } from "@/components/atoms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
-import { timerOptions } from "@/data/camera";
 
 interface QuickMenuSheetProps {
   onImportClick: () => void;
 }
 
-/** Clean secondary menu sheet for Drive sync, photo import, grid, timer, and camera restart. */
+function MenuRow({ icon, label, detail, live, onClick }: {
+  icon: IconName; label: string; detail?: string; live?: boolean; onClick: () => void;
+}) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-12 w-full items-center gap-3.5 text-left text-sm text-paper transition-colors hover:text-film">
+      <Icon name={icon} className="h-5 w-5 text-muted" />
+      <span className="flex-1">{label}</span>
+      {live !== undefined && <StatusDot tone={live ? "live" : "muted"} />}
+      {detail && <span className="text-[13px] tabular-nums text-faint">{detail}</span>}
+    </button>
+  );
+}
+
+/** Actions and camera behaviour that do not change the look of the picture. */
 export function QuickMenuSheet({ onImportClick }: QuickMenuSheetProps) {
   const camera = useCamera();
   const drive = useDrive();
   const gallery = useGallery();
+  const { options, setOption } = camera;
 
   return (
-    <DialogSheet
-      open={camera.sheet === "menu"}
-      size="sm"
-      title="Menu Kamera"
-      subtitle="Kamar Film Studio"
-      onClose={camera.closeSheet}
-    >
-      <div className="flex flex-col gap-3">
-        {/* Quick actions */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
+    <DialogSheet open={camera.sheet === "menu"} size="sm" title="Menu" onClose={camera.closeSheet}>
+      <div className="divide-y divide-white/8">
+        <div className="pb-2">
+          <MenuRow
+            icon="upload" label="Impor foto"
             onClick={() => {
               camera.closeSheet();
               onImportClick();
             }}
-            className="flex items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.03] px-3.5 py-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
-          >
-            <Icon name="upload" className="h-4 w-4 text-[#E2B86B]" />
-            <span className="text-xs font-medium text-[#ECE8DF]">Impor Foto</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => camera.openSheet("drive")}
-            className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.03] px-3.5 py-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
-          >
-            <span className="flex items-center gap-2">
-              <Icon name="cloud" className="h-4 w-4 text-[#E2B86B]" />
-              <span className="text-xs font-medium text-[#ECE8DF]">Drive</span>
-            </span>
-            <StatusDot tone={drive.connected ? "live" : "muted"} />
-          </button>
-
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon="gallery" label="Galeri" detail={String(gallery.shots.length)}
             onClick={() => {
               if (gallery.latest) gallery.open(gallery.latest.id);
               camera.openSheet("gallery");
             }}
-            className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-white/[0.03] px-3.5 py-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
-          >
-            <span className="flex items-center gap-2">
-              <Icon name="gallery" className="h-4 w-4 text-[#E2B86B]" />
-              <span className="text-xs font-medium text-[#ECE8DF]">Galeri</span>
-            </span>
-            <span className="font-mono text-[10px] text-[#8E8A82] tabular-nums">
-              {gallery.shots.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
+          />
+          <MenuRow icon="cloud" label="Google Drive" live={drive.connected} detail={drive.connected ? "Terhubung" : "Belum terhubung"} onClick={() => camera.openSheet("drive")} />
+          <MenuRow
+            icon="camera" label={camera.live ? "Mulai ulang kamera" : "Nyalakan kamera"}
             onClick={() => {
               camera.closeSheet();
               camera.startCamera();
             }}
-            className="flex items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.03] px-3.5 py-3 text-left transition hover:border-white/20 hover:bg-white/[0.06]"
-          >
-            <Icon name="camera" className="h-4 w-4 text-[#E2B86B]" />
-            <span className="text-xs font-medium text-[#ECE8DF]">
-              {camera.live ? "Muat Ulang" : "Buka Kamera"}
-            </span>
-          </button>
-        </div>
-
-        {/* Self-timer */}
-        <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-2.5">
-          <span className="flex items-center gap-2 text-xs text-[#DDD9D0]">
-            <Icon name="timer" className="h-4 w-4 text-[#9A958B]" />
-            Timer Jepret
-          </span>
-          <div className="flex gap-1">
-            {timerOptions.map((sec) => (
-              <PillButton
-                key={sec}
-                size="xs"
-                variant="subtle"
-                active={camera.effects.timer === sec}
-                onClick={() => camera.setEffect("timer", sec)}
-              >
-                {sec === 0 ? "Mati" : `${sec}d`}
-              </PillButton>
-            ))}
-          </div>
-        </div>
-
-        {/* Essential toggles */}
-        {drive.connected && (
-          <ToggleSwitch
-            label="Auto-simpan ke Google Drive"
-            description={drive.email || "Folder Kamar Film"}
-            checked={drive.autoUpload}
-            onChange={drive.setAutoUpload}
           />
-        )}
-        <ToggleSwitch
-          label="Grid komposisi"
-          checked={camera.effects.grid}
-          onChange={(value) => camera.setEffect("grid", value)}
-        />
-        <ToggleSwitch
-          label="Cap tanggal analog"
-          checked={camera.effects.stamp}
-          onChange={(value) => camera.setEffect("stamp", value)}
-        />
-        <ToggleSwitch
-          label="Mikrofon video"
-          checked={camera.effects.audio}
-          onChange={(value) => camera.setEffect("audio", value)}
-        />
+        </div>
+        <div className="py-2">
+          <ToggleSwitch label="Garis bantu" description="Kisi sepertiga di viewfinder" checked={camera.effects.grid} onChange={(value) => camera.setEffect("grid", value)} />
+          <ToggleSwitch label="Suara video" checked={camera.effects.audio} onChange={(value) => camera.setEffect("audio", value)} />
+          <ToggleSwitch label="Getar saat jepret" checked={options.haptics} onChange={(value) => setOption("haptics", value)} />
+          {(camera.canSmooth || options.smooth) && (
+            <ToggleSwitch label="Pratinjau 60 fps" description="Gerak lebih halus; gambar bisa lebih gelap di malam hari" checked={options.smooth} onChange={(value) => setOption("smooth", value)} />
+          )}
+          {(camera.canFullRes || options.fullRes) && (
+            <ToggleSwitch label="Foto resolusi penuh" description="Pakai seluruh sensor; rana terasa sedikit lebih lambat" checked={options.fullRes} onChange={(value) => setOption("fullRes", value)} />
+          )}
+          {drive.connected && (
+            <ToggleSwitch label="Simpan otomatis ke Drive" description={drive.email || "Folder Kamar Film"} checked={drive.autoUpload} onChange={drive.setAutoUpload} />
+          )}
+          <ToggleSwitch label="Info performa" description="Tampilkan fps dan jeda gambar" checked={options.stats} onChange={(value) => setOption("stats", value)} />
+        </div>
       </div>
     </DialogSheet>
   );

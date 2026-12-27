@@ -23,15 +23,15 @@ export function DriveSheet() {
       title="Google Drive"
       subtitle={
         drive.connected
-          ? drive.email || "Terhubung · Folder Kamar Film"
+          ? drive.email || "Terhubung ke folder Kamar Film"
           : drive.configured
-            ? "Siap dihubungkan (1× Login)"
-            : "Menunggu konfigurasi server"
+            ? "Siap dihubungkan"
+            : "Perlu diatur di server"
       }
       onClose={camera.closeSheet}
     >
       <div className="flex flex-col gap-4">
-        <div className="flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5 text-xs leading-relaxed text-[#B6B1A7]">
+        <div className="flex items-start gap-3 text-sm leading-relaxed text-muted">
           <StatusDot
             tone={drive.connected ? "live" : drive.configured ? "accent" : "muted"}
             className="mt-1.5"
@@ -39,27 +39,27 @@ export function DriveSheet() {
           <div className="min-w-0">
             {drive.connected ? (
               <>
-                <p className="font-medium text-[#F5F3EE]">
-                  Terhubung{drive.displayName ? ` · ${drive.displayName}` : ""}
+                <p className="font-medium text-paper">
+                  Terhubung{drive.displayName ? ` sebagai ${drive.displayName}` : ""}
                 </p>
                 {drive.email && (
-                  <p className="mt-0.5 truncate font-mono text-[11px] text-[#E2B86B]">{drive.email}</p>
+                  <p className="mt-0.5 truncate text-[13px] text-film">{drive.email}</p>
                 )}
-                <p className="mt-1.5 text-[11px] text-[#9A958B]">
+                <p className="mt-2 text-[13px] text-faint">
                   Koneksi dikelola permanen oleh server Next.js. Semua hasil tersimpan ke folder pribadi{" "}
-                  <strong className="font-medium text-[#ECE8DF]">Kamar Film</strong> tanpa perlu login ulang.
+                  <strong className="font-medium text-paper">Kamar Film</strong> tanpa perlu login ulang.
                 </p>
               </>
             ) : drive.configured ? (
               <p>
                 Kredensial Google Cloud sudah siap di server. Tekan tombol di bawah sekali saja untuk
-                menghubungkan folder pribadi <strong className="font-medium text-[#F5F3EE]">Kamar Film</strong> secara permanen.
+                menghubungkan folder pribadi <strong className="font-medium text-paper">Kamar Film</strong> secara permanen.
               </p>
             ) : (
               <p>
-                Tambahkan <code className="font-mono text-[#ECE8DF]">GOOGLE_CLIENT_ID</code> dan{" "}
-                <code className="font-mono text-[#ECE8DF]">GOOGLE_CLIENT_SECRET</code> di file{" "}
-                <code className="font-mono text-[#ECE8DF]">.env.local</code>, lalu muat ulang status ini.
+                Tambahkan <code className="font-mono text-paper">GOOGLE_CLIENT_ID</code> dan{" "}
+                <code className="font-mono text-paper">GOOGLE_CLIENT_SECRET</code> di file{" "}
+                <code className="font-mono text-paper">.env.local</code>, lalu muat ulang status ini.
               </p>
             )}
           </div>
@@ -67,15 +67,15 @@ export function DriveSheet() {
 
         {drive.connected && (
           <ToggleSwitch
-            label="Auto-simpan ke Drive"
-            description="Otomatis unggah setiap foto & video baru ke folder Kamar Film"
+            label="Simpan otomatis ke Drive"
+            description="Setiap foto dan video baru langsung diunggah"
             checked={drive.autoUpload}
             onChange={drive.setAutoUpload}
           />
         )}
 
         {drive.message && (
-          <p role="status" aria-live="polite" className="font-mono text-[11px] text-[#E2B86B]">
+          <p role="status" aria-live="polite" className="text-[13px] text-film">
             {drive.message}
           </p>
         )}
@@ -85,7 +85,7 @@ export function DriveSheet() {
             <>
               <PillButton size="md" variant="outline" onClick={drive.openFolder} className="flex-1">
                 <Icon name="external" className="h-4 w-4" />
-                Buka Folder
+                Buka folder
               </PillButton>
               <PillButton
                 size="md"
@@ -108,7 +108,7 @@ export function DriveSheet() {
               className="w-full"
             >
               <Icon name="cloud" className="h-4 w-4" />
-              Hubungkan Google Drive (1× Login)
+              Hubungkan Google Drive
             </PillButton>
           ) : (
             <PillButton
@@ -119,17 +119,17 @@ export function DriveSheet() {
               className="w-full"
             >
               <Icon name="reset" className="h-4 w-4" />
-              Periksa Kembali .env.local
+              Periksa lagi
             </PillButton>
           )}
         </div>
 
         {!drive.connected && (
-          <div className="border-t border-white/[0.08] pt-3 text-[11px] leading-relaxed text-[#7E7A71]">
-            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#9A958B]">
-              Authorized Redirect URI
+          <div className="border-t border-white/8 pt-4 text-[13px] leading-relaxed text-faint">
+            <p className="text-[13px] text-muted">
+              Alamat redirect untuk Google Cloud
             </p>
-            <code className="mt-1 block break-all rounded-lg bg-white/[0.05] px-2.5 py-1.5 font-mono text-[10px] text-[#D8D3C9]">
+            <code className="mt-1.5 block break-all rounded-lg bg-black/40 px-3 py-2 font-mono text-xs text-paper">
               {redirectUri}
             </code>
           </div>

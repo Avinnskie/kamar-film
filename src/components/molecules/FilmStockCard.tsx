@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useMemo, type CSSProperties } from "react";
+import { FilmCanister, LookThumb } from "@/components/atoms";
 import { cameraDefaults, effectDefaults } from "@/data/camera";
 import type { Drawable, Preset } from "@/data/types";
 import { renderSettings } from "@/lib/exposure";
-import { render } from "@/lib/film";
 import { cx } from "@/lib/media";
 
 interface FilmStockCardProps {
@@ -15,52 +15,18 @@ interface FilmStockCardProps {
   onSelect: () => void;
 }
 
-const previewRenderSet = renderSettings(effectDefaults, cameraDefaults, false, "");
-
-/** Derives a visual emulsion swatch gradient directly from the preset's real color-grading look. */
-function emulsionGradient(preset: Preset) {
-  const [sat, contrast, lift, warmth, tint] = preset.look;
-  if (sat === 0) {
-    const low = Math.max(8, Math.min(48, 22 + lift));
-    const high = Math.max(140, Math.min(235, 195 + (contrast - 1) * 45));
-    return `linear-gradient(135deg, rgb(${low},${low},${low}) 0%, rgb(${Math.round((low + high) / 2)},${Math.round((low + high) / 2)},${Math.round((low + high) / 2)}) 58%, rgb(${high},${high},${high}) 100%)`;
-  }
-  const r1 = Math.max(15, Math.min(240, Math.round(52 + lift * 1.4 + warmth * 2.1 + tint * 1.2)));
-  const g1 = Math.max(15, Math.min(240, Math.round(50 + lift * 1.3 - tint * 1.6)));
-  const b1 = Math.max(15, Math.min(240, Math.round(58 + lift * 1.2 - warmth * 2.1)));
-
-  const r2 = Math.max(40, Math.min(248, Math.round(168 + warmth * 2.6 + (sat - 1) * 35)));
-  const g2 = Math.max(40, Math.min(248, Math.round(148 + warmth * 0.7 - tint * 1.9)));
-  const b2 = Math.max(40, Math.min(248, Math.round(132 - warmth * 2.4 + (sat - 1) * 20)));
-
-  return `linear-gradient(135deg, rgb(${r1},${g1},${b1}) 0%, rgb(${r2},${g2},${b2}) 100%)`;
+function trait(preset: Preset) {
+  if (preset.motion) return "3D bergerak";
+  if (preset.burst) return `${preset.sequence} foto beruntun`;
+  if (preset.sequence) return `${preset.sequence} frame`;
+  if (preset.ratio && preset.ratio >= 2) return "Lebar";
+  return "";
 }
 
-function stockBadge(preset: Preset) {
-  if (preset.motion) return "3D";
-  if (preset.burst) return `${preset.sequence}× BURST`;
-  if (preset.sequence) return `${preset.sequence} FRAME`;
-  if (preset.ratio && preset.ratio >= 2) return "WIDE";
-  if (preset.ratio === 1) return "1:1";
-  if (preset.frame === "instant") return "INSTAN";
-  return preset.group;
-}
-
-export function FilmStockCard({
-  preset,
-  selected,
-  disabled = false,
-  thumbSource,
-  onSelect,
-}: FilmStockCardProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !thumbSource) return;
-    const shots = preset.sequence ? Array(preset.sequence).fill(thumbSource) : [];
-    render(canvas, thumbSource, preset, previewRenderSet, { shots });
-  }, [preset, thumbSource]);
+/** One film on the rack: its packaging next to a real print of the current scene. */
+export function FilmStockCard({ preset, selected, disabled = false, thumbSource, onSelect }: FilmStockCardProps) {
+  const settings = useMemo(() => renderSettings(effectDefaults, cameraDefaults, false, preset.profiles?.[0] ?? ""), [preset]);
+  const note = trait(preset);
 
   return (
     <button
@@ -68,59 +34,29 @@ export function FilmStockCard({
       disabled={disabled}
       aria-pressed={selected}
       onClick={onSelect}
-      className={cx(
-        "group flex flex-col overflow-hidden rounded-2xl border p-1.5 text-left transition-all duration-150",
-        "select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
-        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E2B86B]/70",
-        selected
-          ? "border-[#E2B86B]/85 bg-[#E2B86B]/[0.09] shadow-[0_0_20px_rgba(226,184,107,0.12)]"
-          : "border-white/[0.08] bg-white/[0.025] hover:border-white/[0.18] hover:bg-white/[0.05]",
-      )}
+      className="group flex select-none flex-col text-left transition-transform duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
     >
-      <div className="relative aspect-[3/2] w-full overflow-hidden rounded-[11px] bg-[#161513]">
+      <span
+        className={cx(
+          "relative block aspect-[4/3] w-full overflow-hidden rounded-xl",
+          selected ? "ring-2 ring-offset-2 ring-offset-body" : "",
+        )}
+        style={{ "--tw-ring-color": preset.color, background: `color-mix(in srgb, ${preset.color} 26%, #1c1c20)` } as CSSProperties}
+      >
         {thumbSource ? (
-          <canvas
-            ref={canvasRef}
-            width={168}
-            height={112}
-            aria-hidden="true"
-            className="h-full w-full object-cover"
-          />
+          <>
+            <LookThumb source={thumbSource} preset={preset} settings={settings} width={224} height={168} />
+            <FilmCanister preset={preset} className="absolute -bottom-1.5 left-1 h-12 w-11 [filter:drop-shadow(0_2px_4px_rgb(0_0_0/0.55))]" />
+          </>
         ) : (
-          <div
-            aria-hidden="true"
-            style={{ background: emulsionGradient(preset) }}
-            className="relative flex h-full w-full flex-col justify-between p-2.5"
-          >
-            <span className="self-end rounded bg-black/45 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.12em] text-white/85 backdrop-blur-sm">
-              {stockBadge(preset)}
-            </span>
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/90 drop-shadow">
-              {preset.reference}
-            </span>
-          </div>
+          <FilmCanister preset={preset} className="absolute inset-0 m-auto h-[72%] w-auto transition-transform duration-200 group-hover:-translate-y-0.5" />
         )}
-
-        {thumbSource && (
-          <span className="absolute right-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.1em] text-white/85 backdrop-blur-sm">
-            {stockBadge(preset)}
-          </span>
+        {preset.isNew && (
+          <span className="absolute right-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-semibold text-black" style={{ background: preset.color }}>Baru</span>
         )}
-      </div>
-
-      <div className="mt-1.5 flex flex-col px-1 pb-0.5">
-        <span
-          className={cx(
-            "truncate text-[12px] font-medium leading-tight",
-            selected ? "text-[#E2B86B]" : "text-[#ECE8DF]",
-          )}
-        >
-          {preset.name}
-        </span>
-        <span className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-[0.11em] text-[#7A766E]">
-          {preset.reference}
-        </span>
-      </div>
+      </span>
+      <span className={cx("mt-2 truncate text-[13px] font-semibold leading-tight", selected ? "text-film" : "text-paper")}>{preset.name}</span>
+      <span className="mt-0.5 truncate text-xs text-faint">{note || preset.reference}</span>
     </button>
   );
 }

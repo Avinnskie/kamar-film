@@ -1,17 +1,22 @@
 # Kamar Film
 
-Web app kamera analog berbasis **Next.js (App Router + TypeScript + Tailwind CSS)** dengan arsitektur **Atomic Design**, 34 preset film foto, 12 preset video, bracketing eksposur (3/5/7 EV), kontrol eksposur manual, flashlight kamera depan & belakang, galeri lokal IndexedDB, serta sinkronisasi Google Drive pribadi.
+Web app kamera analog berbasis **Next.js (App Router + TypeScript + Tailwind CSS)** dengan arsitektur **Atomic Design**: 46 film foto, 17 film video, 17 filter warna, efek analog, bracketing eksposur, kontrol manual, flash depan dan belakang, galeri lokal IndexedDB, serta sinkronisasi Google Drive pribadi.
 
 ## Fitur Utama
 
-- **34 Preset Foto & 12 Preset Video**: 35 mm, 120 Medium Format, Instan, Digital CCD, Super 8, VHS, Mini DV, hingga efek lensa (fisheye, prisma, starburst, ND, gel warna) dan eksposur ganda.
-- **Bracketing Eksposur (BKT)**: Pratinjau live 3, 5, atau 7 varian EV (`±0.3`, `±0.7`, `±1.0 EV`) langsung di dalam viewfinder dan tersimpan sebagai grup varian di galeri.
-- **Kontrol Eksposur Manual & Otomatis**: Bukaan (`ƒ`), ISO, kecepatan rana (`SS`), kompensasi `EV`, white balance (`WB`), serta zoom optik/digital (`1×`, `2×`, `3×`).
-- **Flashlight Kamera Depan & Belakang**:
-  - **Kamera Belakang**: Menggunakan LED hardware perangkat (`MediaTrackConstraints.torch`) untuk mode **Flash saat jepret** maupun **Senter LED menyala terus** (dengan fallback layar yang jujur jika browser tidak mengekspos API LED belakang).
-  - **Kamera Depan**: Menggunakan **Flash Layar (Retina Flash)** saat menjepret dan **Lampu Layar (Ring Light)** menyala terus untuk pencahayaan selfie/video di kondisi gelap.
-- **Tanpa Konten Dummy**: Viewfinder terhubung langsung ke kamera perangkat atau foto impor asli, dan galeri menyimpan hasil pemotretan nyata secara lokal di IndexedDB.
-- **Google Drive Pribadi**: Unggah langsung ke folder pribadi **Kamar Film** (`drive.file` scope, token sesi di memori).
+- **Mesin film GPU (WebGL2)**: satu pipeline shader untuk pratinjau, foto, dan video, jadi hasil akhir sama dengan yang terlihat. Pratinjau hanya digambar saat sensor mengirim frame baru, langsung ke layar tanpa salinan perantara, dan resolusinya turun otomatis bila perangkat kewalahan. Browser tanpa WebGL2 memakai cadangan Canvas 2D.
+- **Rana tanpa menunggu**: frame dibekukan saat jari menyentuh tombol, lalu dicetak di latar belakang (maksimal 6 antrean).
+- **46 film foto dan 17 film video**: 35 mm, 120, instan, digital, Super 8, VHS, Hi8, Night Shot, film bisu, dan lainnya. Preset baru ditandai `isNew` di `src/data/presets.ts`.
+- **17 filter warna** (`src/data/filters.ts`) yang ditumpuk di atas film apa pun, lengkap dengan kekuatannya.
+- **Efek**: halasi, glow, grain, light leak (5 bentuk), debu dan goresan, fade, vignet, tajam, fringe, tint.
+- **Lensa dan flash warna**: fisheye, fisheye bulat, prisma, kaleidoskop, starburst, anamorfik, black mist, tilt-shift, ND, dan 7 gel flash.
+- **Bingkai dan rasio**: 9 bingkai serta rasio 4:3, 3:2, 1:1, 16:9.
+- **Viewfinder**: ketuk untuk fokus dan metering, geser vertikal untuk EV, cubit untuk zoom. Ketuk tab yang sedang terbuka untuk melipat panel.
+- **Bracketing eksposur**: 3, 5, atau 7 varian EV dengan pratinjau langsung.
+- **Flash depan dan belakang**: LED perangkat bila browser membukanya, selain itu flash layar.
+- **Google Drive pribadi**: unggah ke folder **Kamar Film** (`drive.file` scope).
+
+Pintasan desktop: `Spasi` jepret, `←` `→` ganti film, `V` foto/video, `F` flash, `B` bracketing, `G` garis bantu, `C` banding dengan asli.
 
 ## Struktur Folder (Atomic Design)
 
@@ -24,9 +29,16 @@ src/
 │   ├── organisms/           # Bagian lengkap & sheet (CameraTopBar, Viewfinder, CameraDeck, FilmLibraryPanel, dll.)
 │   ├── templates/           # Komposisi layout halaman (StudioTemplate)
 │   └── providers/           # Context state (CameraProvider, GalleryProvider, DriveProvider)
-├── data/                    # Tipe domain, konfigurasi dial kamera, & katalog preset film
-├── hooks/                   # Custom hooks (useCameraStream, useMediaQuery)
-└── lib/                     # Engine render film Canvas 2D, eksposur, perekam video, IndexedDB, & Google Drive
+├── data/                    # Tipe domain, konfigurasi dial & efek, katalog film, filter warna
+├── hooks/                   # useCameraStream (sensor), useFilmPreview (loop viewfinder), useMediaQuery
+└── lib/
+    ├── film.ts              # API render: GPU bila ada, cadangan Canvas 2D
+    ├── film-gl.ts           # Mesin WebGL2 (tekstur, buffer, urutan pass)
+    ├── film-shaders.ts      # GLSL: geometri lensa, highlight, kimia film
+    ├── film-params.ts       # Preset + pengaturan → angka untuk shader
+    ├── film-layout.ts       # Rasio, bingkai, sel frame, pemetaan sumber
+    ├── film-decor.ts        # Lapisan bingkai, cap tanggal, dan debu
+    └── …                    # eksposur, perekam video, IndexedDB, Google Drive
 ```
 
 ## Menjalankan Proyek

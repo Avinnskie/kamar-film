@@ -1,35 +1,35 @@
-import { zoomStops } from "@/data/camera";
 import { cx } from "@/lib/media";
 
 interface ZoomPillBarProps {
   zoom: number;
+  stops: number[];
   disabled?: boolean;
   onChange: (value: number) => void;
 }
 
-/** Compact floating optical/digital zoom stop selector inside the viewfinder. */
-export function ZoomPillBar({ zoom, disabled = false, onChange }: ZoomPillBarProps) {
+const format = (value: number) => String(Number(value.toFixed(1))).replace(/^0/, "").replace(".", ",");
+
+/** Focal stops. The nearest one shows the exact value while pinching. */
+export function ZoomPillBar({ zoom, stops, disabled = false, onChange }: ZoomPillBarProps) {
+  const active = stops.reduce((best, stop) => (stop <= zoom + .05 ? stop : best), stops[0]);
   return (
-    <div
-      role="group"
-      aria-label="Zoom lensa"
-      className="inline-flex items-center gap-0.5 rounded-full border border-white/[0.14] bg-black/55 p-0.5 backdrop-blur-md"
-    >
-      {zoomStops.map((stop) => {
-        const active = Math.abs(zoom - stop) < 0.05;
+    <div role="group" aria-label="Zoom" className="inline-flex items-center gap-1 rounded-full bg-black/45 p-1">
+      {stops.map((stop) => {
+        const current = stop === active;
         return (
           <button
             key={stop}
             type="button"
             disabled={disabled}
-            aria-pressed={active}
+            aria-pressed={current}
+            aria-label={`Zoom ${stop} kali`}
             onClick={() => onChange(stop)}
             className={cx(
-              "flex h-6 min-w-[28px] items-center justify-center rounded-full px-1.5 font-mono text-[10px] tabular-nums transition-all",
-              active ? "bg-[#E2B86B]/20 font-semibold text-[#E2B86B]" : "text-white/70 hover:text-white",
+              "flex items-center justify-center rounded-full font-semibold tabular-nums transition-all duration-150",
+              current ? "h-9 min-w-9 bg-black/60 px-1.5 text-[13px] text-film" : "h-8 w-8 text-xs text-paper hover:bg-white/10",
             )}
           >
-            {stop}×
+            {current ? `${format(zoom)}×` : format(stop)}
           </button>
         );
       })}

@@ -4,34 +4,41 @@ import { cx } from "@/lib/media";
 interface ShutterButtonProps {
   mode: CaptureMode;
   recording: boolean;
+  counting: boolean;
   disabled?: boolean;
   onPress: () => void;
 }
 
-/** Studio double-ring shutter button for photo capture & video recording. */
-export function ShutterButton({ mode, recording, disabled = false, onPress }: ShutterButtonProps) {
-  const label = recording ? "Hentikan rekaman" : mode === "video" ? "Mulai rekaman" : "Jepret foto";
+/** Shutter release. Reacts on finger-down, not on lift, so the picture is the moment that was seen. */
+export function ShutterButton({ mode, recording, counting, disabled = false, onPress }: ShutterButtonProps) {
+  const label = counting ? "Batalkan timer" : recording ? "Hentikan rekaman" : mode === "video" ? "Mulai rekaman" : "Jepret foto";
+  const stop = recording || counting;
 
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={onPress}
+      onPointerDown={(event) => {
+        if (event.button === 0) onPress();
+      }}
+      onClick={(event) => {
+        // Keyboard and assistive clicks arrive without a pointer (detail 0).
+        if (event.detail === 0) onPress();
+      }}
+      onContextMenu={(event) => event.preventDefault()}
       aria-label={label}
       title={label}
       className={cx(
-        "group relative flex h-[70px] w-[70px] shrink-0 items-center justify-center rounded-full border-[2.5px] transition-all duration-150",
-        "select-none active:scale-95 disabled:pointer-events-none disabled:opacity-35",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B86B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090908]",
-        recording ? "border-[#E5484D]/90" : "border-[#F5F3EE]/90 hover:border-white",
+        "group flex h-[76px] w-[76px] shrink-0 touch-none select-none items-center justify-center rounded-full border-[3px] transition-[opacity,border-color] duration-150",
+        "disabled:pointer-events-none disabled:opacity-35",
+        recording ? "border-rec" : "border-paper",
       )}
     >
       <span
         className={cx(
-          "block transition-all duration-200",
-          mode === "photo" && "h-[56px] w-[56px] rounded-full bg-[#F6F4EE] group-hover:bg-white group-active:scale-[0.92]",
-          mode === "video" && !recording && "h-[54px] w-[54px] rounded-full bg-[#E5484D] group-hover:bg-[#EE565B] group-active:scale-[0.92]",
-          mode === "video" && recording && "h-[26px] w-[26px] rounded-[7px] bg-[#E5484D] shadow-[0_0_16px_rgba(229,72,77,0.55)]",
+          "block transition-all duration-150 group-active:scale-90",
+          stop ? "h-7 w-7 rounded-lg" : "h-[62px] w-[62px] rounded-full",
+          mode === "video" || recording ? "bg-rec" : counting ? "bg-film" : "bg-paper",
         )}
       />
     </button>

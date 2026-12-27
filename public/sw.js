@@ -1,4 +1,4 @@
-const CACHE = "kamar-film-next-v1";
+const CACHE = "kamar-film-next-v2";
 const PRECACHE = ["/", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -8,12 +8,17 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.keys().then((keys) =>
-        Promise.all(keys.filter((key) => key.startsWith("kamar-film-") && key !== CACHE).map((key) => caches.delete(key))),
-      ),
-      self.clients.claim(),
-    ]),
+    (async () => {
+      const stale = (await caches.keys()).filter((key) => key.startsWith("kamar-film-") && key !== CACHE);
+      await Promise.all(stale.map((key) => caches.delete(key)));
+      await self.clients.claim();
+      // Pages opened by the previous version still run its old bundle; reload them once.
+      // Not awaited: the reload itself waits for this activation to finish.
+      if (stale.length) {
+        const pages = await self.clients.matchAll({ type: "window" });
+        pages.forEach((page) => page.navigate(page.url).catch(() => undefined));
+      }
+    })(),
   );
 });
 
@@ -36,17 +41,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network first: an updated build is never hidden by the cache, which only serves offline use.
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
     event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(request, copy));
-            return response;
-          }),
-      ),
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || Response.error())),
     );
   }
 });

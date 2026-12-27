@@ -5,32 +5,39 @@ import {
 } from "react";
 import {
   bracketCounts, bracketSteps, cameraDefaults, CLIP_LIMIT_MS, dials, effectDefaults, flashCycle, formatEV, manualDials,
+  MAX_ZOOM, optionDefaults, zoomStops,
 } from "@/data/camera";
 import { ALL_GROUP, presetsFor } from "@/data/presets";
 import type {
-  CameraValues, CaptureMode, DialKey, Drawable, EffectSettings, Facing, FlashMode, Preset, RenderSettings, SourceKind,
+  CameraOptions, CameraValues, CaptureMode, DialKey, Drawable, EffectSettings, Facing, FlashMode, Preset, RenderSettings, SourceKind,
 } from "@/data/types";
 import { useCameraStream } from "@/hooks/useCameraStream";
-import { bracketOffsets, neutralLook, renderSettings } from "@/lib/exposure";
-import { context, isDrawable, render, sizeFor, snapshot } from "@/lib/film";
-import { delay, encodeJPEG, readImage, timestamp } from "@/lib/media";
+import { useFilmPreview, type PreviewState } from "@/hooks/useFilmPreview";
+import { bracketOffsets, renderSettings } from "@/lib/exposure";
+import { hasGPU, isDrawable, meterAt, releasePrint, render, sizeFor, snapshot } from "@/lib/film";
+import { composeLayout, coverMap } from "@/lib/film-layout";
+import { delay, encodeJPEG, haptic, nextPaint, readImage, timestamp } from "@/lib/media";
 import { canRecord, recordCanvas, type CanvasRecorder } from "@/lib/recorder";
 import { useDrive } from "./DriveProvider";
 import { useGallery } from "./GalleryProvider";
 
 export type SheetName = "library" | "effects" | "drive" | "menu" | "gallery";
+export type TrayName = "film" | "filter" | "effects" | "lens" | "manual";
 export type FlashSource = "torch" | "screen" | null;
+/** Focus point on the viewfinder, 0–1 from the top-left. */
+export interface Reticle { x: number; y: number; id: number }
 
 interface BracketConfig { enabled: boolean; count: number; step: number }
 interface RecordingState { start: number; still: boolean }
 interface ActiveRecording extends RecordingState {
   canvas: HTMLCanvasElement;
-  photo: HTMLCanvasElement | null;
+  photo: Drawable | null;
   recorder: CanvasRecorder | null;
 }
 
 const PREFS_KEY = "kamar-film.prefs";
-const neutralSettings = renderSettings({ ...effectDefaults, frame: "none" }, cameraDefaults, false, "");
+/** Prints waiting to be developed; beyond this the shutter waits so memory stays bounded. */
+const MAX_PENDING = 6;
 
 function useCameraController() {
   const gallery = useGallery();
@@ -63,17 +70,23 @@ function useCameraController() {
   const [hasOverlay, setHasOverlay] = useState(false);
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [thumbSource, setThumbSource] = useState<Drawable | null>(null);
-  const [hwZoom, setHwZoom] = useState(1);
+  const [options, setOptions] = useState<CameraOptions>(optionDefaults);
+  const [tray, setTray] = useState<TrayName>("film");
+  const [reticle, setReticle] = useState<Reticle | null>(null);
+  const [pending, setPending] = useState(0);
+  const [shotSeed, setShotSeed] = useState(1);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
 
   /* ---------- imperative refs ---------- */
   const sourceRef = useRef<Drawable | null>(null);
-  const previewRef = useRef<HTMLCanvasElement | null>(null);
-  const bracketThumbs = useRef(new Map<number, HTMLCanvasElement>());
   const shotsRef = useRef<HTMLCanvasElement[]>([]);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const recorderRef = useRef<ActiveRecording | null>(null);
-  const dirtyRef = useRef(true);
+  const countdownCancel = useRef(false);
+  const counting = useRef(false);
+  const developQueue = useRef<Promise<void>>(Promise.resolve());
+  const pendingRef = useRef(0);
+  const reticleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const notifyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const notify = useCallback((message: string) => {
@@ -95,10 +108,10 @@ function useCameraController() {
   const presets = presetsFor(mode);
   const preset: Preset = presets.find((item) => item.id === presetIds[mode]) ?? presets[0];
   const profile = profiles[preset.id] ?? preset.profiles?.[0] ?? "";
-  const appliedHwZoom = sourceKind === "camera" ? hwZoom : 1;
+  const lensZoom = sourceKind === "camera" ? stream.lensZoom : 1;
   const renderSet: RenderSettings = useMemo(
-    () => renderSettings(effects, camera, manual, profile, appliedHwZoom),
-    [effects, camera, manual, profile, appliedHwZoom],
+    () => renderSettings(effects, camera, manual, profile, lensZoom, shotSeed),
+    [effects, camera, manual, profile, lensZoom, shotSeed],
   );
   const bracketAvailable = mode === "photo" && !preset.motion;
   const bracketActive = bracketAvailable && bracket.enabled;
@@ -119,19 +132,32 @@ function useCameraController() {
   const screenLight = flashSource === "screen" && lightOn;
   const sequenceTotal = preset.sequence && !preset.burst ? preset.sequence : 0;
 
+  const zoomRange = useMemo(() => {
+    const lens = sourceKind === "camera" ? stream.capabilities.zoom : null;
+    const min = lens && lens.min < .95 ? Math.max(.5, lens.min) : 1;
+    return { min, max: MAX_ZOOM, stops: min < 1 ? [Number(min.toFixed(1)), ...zoomStops] : zoomStops };
+  }, [sourceKind, stream.capabilities.zoom]);
+
   /* Latest values for async flows and the render loop. */
-  const latest = useRef({
-    mode, preset, profile, renderSet, effects, bracketActive, bracket, bracketOffset, offsets, compare,
+  const snapshotState = () => ({
+    mode, preset, profile, renderSet, effects, camera, options, bracketActive, bracket, bracketOffset, offsets, compare,
     facing: stream.facing, live: stream.live, sourceKind, flashMode, flashSource, busy,
-    torchSupported: stream.capabilities.torch,
+    still: stream.capabilities.still,
+  });
+  const latest = useRef(snapshotState());
+  const previewState = useRef<PreviewState>(null!);
+  const currentPreview = (): PreviewState => ({
+    preset, renderSet, live: stream.live, facing: stream.facing, compare, offsets, smooth: options.smooth,
+    bracketExposure: bracketActive ? bracketOffset * 100 : 0,
+  });
+  previewState.current ??= currentPreview();
+  const { canvasRef, registerPreview, registerBracketThumb, invalidate, statsRef } = useFilmPreview({
+    sourceRef, shotsRef, overlayRef, recordingRef: recorderRef, stateRef: previewState,
   });
   useLayoutEffect(() => {
-    latest.current = {
-      mode, preset, profile, renderSet, effects, bracketActive, bracket, bracketOffset, offsets, compare,
-      facing: stream.facing, live: stream.live, sourceKind, flashMode, flashSource, busy,
-      torchSupported: stream.capabilities.torch,
-    };
-    dirtyRef.current = true;
+    latest.current = snapshotState();
+    previewState.current = currentPreview();
+    invalidate();
   });
 
   /* ---------- preferences ---------- */
@@ -143,6 +169,7 @@ function useCameraController() {
         if (saved.profiles) setProfiles(saved.profiles);
         if (saved.effects) setEffects({ ...effectDefaults, ...saved.effects });
         if (saved.bracket) setBracket((current) => ({ ...current, ...saved.bracket }));
+        if (saved.options) setOptions({ ...optionDefaults, ...saved.options });
       }
     } catch { /* ignore corrupt prefs */ }
     setPrefsLoaded(true);
@@ -151,15 +178,20 @@ function useCameraController() {
   useEffect(() => {
     if (!prefsLoaded) return;
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ presetIds, profiles, effects, bracket }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ presetIds, profiles, effects, bracket, options }));
     } catch { /* storage blocked */ }
-  }, [prefsLoaded, presetIds, profiles, effects, bracket]);
+  }, [prefsLoaded, presetIds, profiles, effects, bracket, options]);
 
   /* ---------- camera ---------- */
   const startCamera = useCallback(async (facing?: Facing) => {
     setBusy(true);
     setCameraError("");
-    const result = await stream.open(facing ?? latest.current.facing);
+    setReticle(null);
+    setCamera((current) => ({ ...current, zoom: 1 }));
+    const { mode: activeMode, options: activeOptions } = latest.current;
+    const result = await stream.open({
+      facing: facing ?? latest.current.facing, mode: activeMode, smooth: activeOptions.smooth,
+    });
     if (result.status === "live") {
       sourceRef.current = result.video;
       shotsRef.current = [];
@@ -190,44 +222,47 @@ function useCameraController() {
   }, []);
 
   // Release the camera in the background and resume when visible again.
+  const { stop: stopStream, applyZoom, setTorch, configure, live: streamLive } = stream;
+  const resumeRef = useRef(false);
   useEffect(() => {
-    let resume = false;
     const onVisibility = () => {
       if (document.hidden) {
         recorderRef.current?.recorder?.finish();
         if (latest.current.live) {
-          resume = true;
-          stream.stop();
+          resumeRef.current = true;
+          stopStream();
           sourceRef.current = null;
           setSourceKind("none");
         }
-      } else if (resume) {
-        resume = false;
+      } else if (resumeRef.current) {
+        resumeRef.current = false;
         startRef.current();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [stream]);
+  }, [stopStream]);
 
-  // Hardware zoom when the camera supports it; the rest is digital.
+  // The lens follows the zoom value; whatever it cannot reach is digital.
   useEffect(() => {
-    if (!stream.live || !stream.capabilities.zoom) {
-      setHwZoom(1);
-      return;
-    }
-    let cancelled = false;
-    stream.applyZoom(camera.zoom).then((applied) => { if (!cancelled) setHwZoom(applied); });
-    return () => { cancelled = true; };
-  }, [stream, stream.live, stream.capabilities.zoom, camera.zoom]);
+    if (streamLive) applyZoom(camera.zoom);
+  }, [streamLive, applyZoom, camera.zoom]);
 
   // Keep the hardware torch synchronized when active on the current camera.
   useEffect(() => {
-    if (!stream.live) return;
-    if (flashSource === "torch") {
-      stream.setTorch(lightOn);
-    }
-  }, [stream, stream.live, flashSource, lightOn, stream.facing]);
+    if (streamLive && flashSource === "torch") setTorch(lightOn);
+  }, [streamLive, flashSource, lightOn, setTorch]);
+
+  // Keep the screen awake while the viewfinder is running.
+  useEffect(() => {
+    if (!streamLive || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let released = false;
+    navigator.wakeLock.request("screen")
+      .then((sentinel) => { if (released) sentinel.release(); else lock = sentinel; })
+      .catch(() => undefined);
+    return () => { released = true; lock?.release().catch(() => undefined); };
+  }, [streamLive]);
 
   // Only reset flash when leaving camera mode (not mid-flip while busy).
   useEffect(() => {
@@ -236,71 +271,8 @@ function useCameraController() {
     }
   }, [sourceKind, busy, flashMode]);
 
-  /* ---------- preview render loop ---------- */
-  useEffect(() => {
-    let frame = 0;
-    let lastFrame = 0;
-    let lastBracket = 0;
-    const tick = (time: number) => {
-      frame = requestAnimationFrame(tick);
-      const canvas = previewRef.current;
-      const source = sourceRef.current;
-      const state = latest.current;
-      const active = recorderRef.current;
-      if (!canvas || !isDrawable(source)) return;
-      const animated = state.live || state.preset.motion || state.renderSet.jitter || active;
-      const interval = state.preset.effect === "stop" ? 150 : 33;
-      if (!dirtyRef.current && !(animated && time - lastFrame > interval)) return;
-
-      const box = canvas.parentElement ?? canvas;
-      const width = Math.min(720, Math.max(200, Math.round(box.clientWidth)));
-      const height = Math.max(2, Math.round(width * box.clientHeight / Math.max(1, box.clientWidth)));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      const mirror = source instanceof HTMLVideoElement && state.facing === "user";
-      const options = { time, shots: shotsRef.current, overlay: overlayRef.current, mirror };
-
-      const activeFrame = state.renderSet.frame === "auto" ? state.preset.frame : state.renderSet.frame;
-      const keepAspect =
-        state.sourceKind === "file" ||
-        Boolean(state.preset.ratio || state.preset.sequence || (activeFrame && activeFrame !== "none"));
-
-      if (active) {
-        const output = active.canvas;
-        render(output, active.photo || source, state.preset, state.renderSet, active.photo
-          ? { ...options, mirror: false, time: time - active.start } : options);
-        const ctx = context(canvas);
-        const scale = Math.min(width / output.width, height / output.height);
-        const w = output.width * scale;
-        const h = output.height * scale;
-        ctx.fillStyle = "#090908";
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(output, (width - w) / 2, (height - h) / 2, w, h);
-      } else if (state.compare) {
-        render(canvas, source, neutralLook, { ...neutralSettings, zoom: state.renderSet.zoom }, { mirror, aspect: keepAspect });
-      } else {
-        const exposure = state.renderSet.exposure + (state.bracketActive ? state.bracketOffset * 100 : 0);
-        render(canvas, source, state.preset, { ...state.renderSet, exposure }, { ...options, aspect: keepAspect });
-      }
-
-      if (state.offsets.length && (dirtyRef.current || time - lastBracket >= 220)) {
-        for (const offset of state.offsets) {
-          const thumb = bracketThumbs.current.get(offset);
-          if (thumb) render(thumb, source, state.preset, { ...state.renderSet, exposure: state.renderSet.exposure + offset * 100 }, options);
-        }
-        lastBracket = time;
-      }
-      lastFrame = time;
-      dirtyRef.current = false;
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  /* Thumbnails for the film library: strictly real live frame or imported photo (null when none). */
-  const libraryVisible = sheet === "library";
+  /* Thumbnails show the real live frame or imported photo, refreshed whenever a picker opens. */
+  const pickerKey = `${sheet === "library"}:${tray}`;
   useEffect(() => {
     if (sourceKind === "none") {
       setThumbSource(null);
@@ -314,9 +286,9 @@ function useCameraController() {
         setThumbSource(null);
       }
     };
-    const timer = setTimeout(captureThumb, sourceKind === "camera" ? 550 : 0);
+    const timer = setTimeout(captureThumb, sourceKind === "camera" ? 450 : 0);
     return () => clearTimeout(timer);
-  }, [sourceKind, stream.facing, libraryVisible]);
+  }, [sourceKind, stream.facing, pickerKey]);
 
   const driveRef = useRef(drive);
   useLayoutEffect(() => { driveRef.current = drive; });
@@ -339,7 +311,7 @@ function useCameraController() {
 
   /* ---------- capture ---------- */
   const startRecording = useCallback((canvas: HTMLCanvasElement, { photo = null, audio = null }: {
-    photo?: HTMLCanvasElement | null; audio?: MediaStream | null;
+    photo?: Drawable | null; audio?: MediaStream | null;
   }) => {
     const { preset: activePreset } = latest.current;
     const date = new Date();
@@ -375,13 +347,16 @@ function useCameraController() {
 
   const runCountdown = useCallback(async () => {
     const seconds = latest.current.effects.timer;
-    if (!seconds || latest.current.sourceKind !== "camera") return;
-    for (let left = seconds; left > 0; left--) {
+    if (!seconds || latest.current.sourceKind !== "camera") return true;
+    countdownCancel.current = false;
+    counting.current = true;
+    for (let left = seconds; left > 0 && !countdownCancel.current && latest.current.live; left--) {
       setCountdown(left);
-      await delay(1000);
-      if (!latest.current.live) break;
+      for (let slice = 0; slice < 10 && !countdownCancel.current; slice++) await delay(100);
     }
+    counting.current = false;
     setCountdown(0);
+    return !countdownCancel.current;
   }, []);
 
   /**
@@ -395,17 +370,44 @@ function useCameraController() {
     if (sourceNow === "torch") {
       const lit = await stream.setTorch(true);
       if (lit) {
-        await delay(420);
+        await delay(380);
         return () => { if (latest.current.flashMode !== "torch") stream.setTorch(false); };
       }
     }
     setScreenFlash(true);
-    await delay(420);
+    await delay(380);
     return () => setScreenFlash(false);
   }, [stream]);
 
+  /** Freezes the current frame. The full-sensor path is optional because it takes longer. */
+  const grabStill = useCallback(async (source: Drawable, mirror: boolean) => {
+    if (latest.current.options.fullRes && latest.current.still && source instanceof HTMLVideoElement) {
+      const photo = await stream.takeStill();
+      if (photo) {
+        const canvas = snapshot(photo, mirror);
+        photo.close();
+        return canvas;
+      }
+    }
+    return snapshot(source, mirror);
+  }, [stream]);
+
+  /** Runs print jobs one after another in the background, so the shutter is free immediately. */
+  const develop = useCallback((job: () => Promise<void>) => {
+    pendingRef.current++;
+    setPending(pendingRef.current);
+    developQueue.current = developQueue.current
+      .then(nextPaint)
+      .then(job)
+      .catch((error: unknown) => notify((error as Error).message || "Foto gagal diproses."))
+      .finally(() => {
+        pendingRef.current--;
+        setPending(pendingRef.current);
+      });
+  }, [notify]);
+
   const capturePhoto = useCallback(async () => {
-    await runCountdown();
+    if (!await runCountdown()) return;
     const state = latest.current;
     const { preset: shotPreset, renderSet: settings } = state;
     const source = sourceRef.current;
@@ -413,6 +415,10 @@ function useCameraController() {
     const isVideo = source instanceof HTMLVideoElement;
     const mirror = isVideo && state.facing === "user";
     const date = new Date();
+    const click = () => {
+      setShutterTick((tick) => tick + 1);
+      if (state.options.haptics) haptic(14);
+    };
     let still: HTMLCanvasElement;
 
     const endFlash = await fireFlash();
@@ -421,60 +427,75 @@ function useCameraController() {
         shotsRef.current = [];
         for (let index = 0; index < shotPreset.sequence; index++) {
           if (isVideo && !latest.current.live) throw new Error("Kamera terputus sebelum semua frame selesai.");
-          shotsRef.current.push(snapshot(source, mirror));
+          shotsRef.current.push(snapshot(source, mirror, 1600));
           setShotCount(shotsRef.current.length);
-          setShutterTick((tick) => tick + 1);
+          click();
           if (index + 1 < shotPreset.sequence) await delay(165);
         }
+        still = shotsRef.current[shotsRef.current.length - 1];
       } else if (shotPreset.sequence) {
-        shotsRef.current.push(snapshot(source, mirror));
+        still = snapshot(source, mirror, 1600);
+        shotsRef.current = [...shotsRef.current, still];
         setShotCount(shotsRef.current.length);
+        click();
+      } else {
+        if (!state.options.fullRes) click();
+        still = await grabStill(source, mirror);
+        if (state.options.fullRes) click();
       }
-      still = snapshot(source, mirror);
     } finally {
       endFlash();
     }
-    setShutterTick((tick) => tick + 1);
 
     if (shotPreset.sequence && !shotPreset.burst && shotsRef.current.length < shotPreset.sequence) {
-      notify(`Frame ${shotsRef.current.length}/${shotPreset.sequence} diambil.`);
       return;
     }
 
-    const canvas = document.createElement("canvas");
-    [canvas.width, canvas.height] = sizeFor(still, shotPreset, shotPreset.motion ? 720 : 2048);
-    const options = {
-      overlay: overlayRef.current, shots: shotsRef.current, date, mirror: false,
-      time: settings.jitter ? performance.now() : 0,
+    const shots = shotsRef.current;
+    shotsRef.current = [];
+    setShotCount(0);
+    setShotSeed((seed) => seed + 1);
+    const makeCanvas = () => {
+      const canvas = document.createElement("canvas");
+      const limit = shotPreset.motion ? 960 : hasGPU() ? 4096 : 2048;
+      [canvas.width, canvas.height] = sizeFor(still, shotPreset, limit, settings.aspect);
+      return canvas;
     };
+    const print = { overlay: overlayRef.current, shots, date, mirror: false, time: settings.jitter ? performance.now() : 0 };
     const name = `kamar-film-${shotPreset.id}-${timestamp(date)}`;
 
-    try {
-      if (state.bracketActive) {
-        const variantOffsets = bracketOffsets(state.bracket.count, state.bracket.step);
-        const variants = [];
-        for (const offset of variantOffsets) {
-          render(canvas, still, shotPreset, { ...settings, exposure: settings.exposure + offset * 100 }, options);
-          variants.push({ blob: await encodeJPEG(canvas), name: `${name}-${formatEV(offset)}ev.jpg`, label: `${formatEV(offset)} EV` });
-        }
-        const selected = Math.max(0, variantOffsets.indexOf(state.bracketOffset));
-        const shot = gallery.addShot("image", shotPreset.name, variants, selected);
-        notify(`${variants.length} varian EV tersimpan.`);
-        syncShotToDrive(shot);
-      } else if (shotPreset.motion && canRecord(canvas)) {
-        render(canvas, still, shotPreset, settings, options);
+    if (shotPreset.motion && !state.bracketActive) {
+      const canvas = makeCanvas();
+      if (canRecord(canvas)) {
+        render(canvas, still, shotPreset, settings, print);
         startRecording(canvas, { photo: still });
-      } else {
-        render(canvas, still, shotPreset, settings, options);
-        const shot = gallery.addShot("image", shotPreset.name, [{ blob: await encodeJPEG(canvas), name: `${name}.jpg`, label: "Foto" }]);
-        notify("Foto tersimpan di galeri.");
-        syncShotToDrive(shot);
+        return;
       }
-    } finally {
-      shotsRef.current = [];
-      setShotCount(0);
     }
-  }, [fireFlash, gallery, notify, runCountdown, startRecording, syncShotToDrive]);
+
+    develop(async () => {
+      const canvas = makeCanvas();
+      try {
+        if (state.bracketActive) {
+          const variantOffsets = bracketOffsets(state.bracket.count, state.bracket.step);
+          const variants = [];
+          for (const offset of variantOffsets) {
+            render(canvas, still, shotPreset, { ...settings, exposure: settings.exposure + offset * 100 }, print);
+            variants.push({ blob: await encodeJPEG(canvas), name: `${name}-${formatEV(offset)}ev.jpg`, label: `${formatEV(offset)} EV` });
+          }
+          const selected = Math.max(0, variantOffsets.indexOf(state.bracketOffset));
+          syncShotToDrive(gallery.addShot("image", shotPreset.name, variants, selected));
+          notify(`${variants.length} varian EV tersimpan`);
+        } else {
+          render(canvas, still, shotPreset, settings, print);
+          syncShotToDrive(gallery.addShot("image", shotPreset.name, [{ blob: await encodeJPEG(canvas), name: `${name}.jpg`, label: "Foto" }]));
+        }
+      } finally {
+        releasePrint(still);
+        canvas.width = canvas.height = 0;
+      }
+    });
+  }, [develop, fireFlash, gallery, grabStill, notify, runCountdown, startRecording, syncShotToDrive]);
 
   const captureVideo = useCallback(async () => {
     const state = latest.current;
@@ -482,24 +503,33 @@ function useCameraController() {
     if (!(source instanceof HTMLVideoElement) || !state.live || !isDrawable(source)) {
       throw new Error("Aktifkan kamera untuk merekam video.");
     }
-    await runCountdown();
-    const canvas = document.createElement("canvas");
-    [canvas.width, canvas.height] = sizeFor(source, state.preset, 720);
-    render(canvas, source, state.preset, state.renderSet, {
-      time: performance.now(), overlay: overlayRef.current, mirror: state.facing === "user",
-    });
+    // Ask for the microphone first, so the permission prompt never eats into the clip.
     let audio: MediaStream | null = null;
     if (state.effects.audio) {
       try {
-        audio = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audio = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+        });
       } catch {
         notify("Mikrofon tidak diizinkan. Merekam tanpa suara.");
       }
     }
+    const dropAudio = () => audio?.getTracks().forEach((track) => track.stop());
+    if (!await runCountdown()) {
+      dropAudio();
+      return;
+    }
     if (!latest.current.live) {
-      audio?.getTracks().forEach((track) => track.stop());
+      dropAudio();
       throw new Error("Kamera terputus sebelum rekaman dimulai.");
     }
+    const { preset: clipPreset, renderSet: clipSettings, facing } = latest.current;
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = sizeFor(source, clipPreset, hasGPU() ? 1280 : 640, clipSettings.aspect);
+    render(canvas, source, clipPreset, clipSettings, {
+      time: performance.now(), overlay: overlayRef.current, mirror: facing === "user",
+    });
+    if (state.options.haptics) haptic(20);
     startRecording(canvas, { audio });
   }, [notify, runCountdown, startRecording]);
 
@@ -509,7 +539,11 @@ function useCameraController() {
       if (!active.still) active.recorder?.finish();
       return;
     }
-    if (latest.current.busy || !sourceRef.current) return;
+    if (counting.current) {
+      countdownCancel.current = true;
+      return;
+    }
+    if (latest.current.busy || !sourceRef.current || pendingRef.current >= MAX_PENDING) return;
     setCompare(false);
     setBusy(true);
     try {
@@ -528,7 +562,7 @@ function useCameraController() {
     try {
       const image = await readImage(file);
       stream.stop();
-      sourceRef.current = snapshot(image, false);
+      sourceRef.current = snapshot(image, false, 4096);
       shotsRef.current = [];
       setShotCount(0);
       setCameraError("");
@@ -537,7 +571,7 @@ function useCameraController() {
         setModeState("photo");
         setGroup(ALL_GROUP);
       }
-      notify("Foto impor siap. Tekan rana untuk memproses.");
+      notify("Foto siap. Tekan rana untuk mencetak.");
     } catch {
       notify("Foto tidak dapat dibaca. Coba JPEG, PNG, atau WebP.");
     } finally {
@@ -572,6 +606,12 @@ function useCameraController() {
     setGroup(ALL_GROUP);
     setCompare(false);
     resetSequence();
+    if (stream.live) configure(next, options.smooth);
+  };
+
+  const setOption = <K extends keyof CameraOptions>(key: K, value: CameraOptions[K]) => {
+    setOptions((current) => ({ ...current, [key]: value }));
+    if (key === "smooth" && stream.live) configure(mode, Boolean(value));
   };
 
   const selectPreset = (next: Preset) => {
@@ -596,6 +636,46 @@ function useCameraController() {
     setCompare(false);
   };
 
+  const setZoom = useCallback((value: number) => {
+    setCamera((current) => ({ ...current, zoom: Math.max(zoomRange.min, Math.min(zoomRange.max, value)) }));
+  }, [zoomRange]);
+
+  /** Tap on the viewfinder: real focus and metering when the browser allows it, brightness metering otherwise. */
+  const { focusAt, releaseFocus } = stream;
+  const focus = useCallback(async (x: number, y: number) => {
+    const source = sourceRef.current;
+    const canvas = canvasRef.current;
+    if (!canvas || !isDrawable(source)) return;
+    const { preset: activePreset, renderSet: settings, facing, live } = latest.current;
+    const { area, cells } = composeLayout(canvas.width, canvas.height, activePreset, settings);
+    const px = (x * canvas.width - area.x) / area.w;
+    const py = (y * canvas.height - area.y) / area.h;
+    if (px < 0 || py < 0 || px > 1 || py > 1) return;
+    setReticle((current) => ({ x, y, id: (current?.id ?? 0) + 1 }));
+    clearTimeout(reticleTimer.current);
+    reticleTimer.current = setTimeout(() => {
+      setReticle(null);
+      releaseFocus();
+    }, 4500);
+    const map = coverMap(source, area.w / area.h, { zoom: settings.zoom, mirror: live && facing === "user" });
+    const sx = cells.length ? .5 : map[0] + px * map[2];
+    const sy = cells.length ? .5 : map[1] + py * map[3];
+    if (live && await focusAt(sx, sy)) return;
+    const linear = Math.max(.004, meterAt(source, sx, sy) ** 2.2);
+    const wanted = Math.max(-1.7, Math.min(1.7, Math.log2(.2 / linear) * .55));
+    const nearest = dials.exposure.values.reduce((a, b) => (Math.abs(b - wanted) < Math.abs(a - wanted) ? b : a));
+    setCamera((current) => ({ ...current, exposure: nearest }));
+  }, [canvasRef, focusAt, releaseFocus]);
+
+  /** Keeps the focus square on screen while exposure is being dragged. */
+  const holdReticle = useCallback(() => {
+    clearTimeout(reticleTimer.current);
+    reticleTimer.current = setTimeout(() => {
+      setReticle(null);
+      releaseFocus();
+    }, 2200);
+  }, [releaseFocus]);
+
   const stepDial = (key: DialKey, direction: 1 | -1) => {
     const { values } = dials[key];
     const index = values.indexOf(camera[key]);
@@ -606,7 +686,7 @@ function useCameraController() {
   const toggleDial = (key: DialKey) => setActiveDial((current) => current === key ? null : key);
 
   const resetCamera = () => {
-    setCamera(cameraDefaults);
+    setCamera((current) => ({ ...cameraDefaults, zoom: current.zoom }));
     setManual(false);
     setCompare(false);
   };
@@ -660,21 +740,12 @@ function useCameraController() {
   const openSheet = (name: SheetName) => setSheet(name);
   const closeSheet = () => setSheet(null);
 
-  const registerPreview = useCallback((canvas: HTMLCanvasElement | null) => {
-    previewRef.current = canvas;
-    dirtyRef.current = true;
-  }, []);
-
-  const registerBracketThumb = useCallback((offset: number, canvas: HTMLCanvasElement | null) => {
-    if (canvas) bracketThumbs.current.set(offset, canvas);
-    else bracketThumbs.current.delete(offset);
-    dirtyRef.current = true;
-  }, []);
-
   const locked = busy || recording !== null;
 
   return {
-    videoRef: stream.videoRef, registerPreview, registerBracketThumb,
+    videoRef: stream.videoRef, registerPreview, registerBracketThumb, statsRef,
+    renderSet, options, setOption, tray, setTray, reticle, focus, holdReticle, zoomRange, setZoom, pending,
+    canSmooth: stream.capabilities.highFps, canFullRes: stream.capabilities.still,
     mode, setMode, group, setGroup, presets, preset, selectPreset, profile, setProfile,
     effects, setEffect, resetEffects,
     camera, setDialValue, stepDial, resetCamera, manual, toggleManual: () => setManual((value) => !value),
@@ -682,7 +753,7 @@ function useCameraController() {
     compare, toggleCompare: () => setCompare((value) => !value),
     bracket, bracketAvailable, bracketActive, offsets, bracketOffset, setBracketOffset, toggleBracket, setBracketCount, shiftBracketStep,
     flashMode, flashSource, cycleFlash, screenFlash, screenLight,
-    live: stream.live, facing: stream.facing, canFlip: stream.canFlip, hardwareZoom: Boolean(stream.capabilities.zoom),
+    live: stream.live, facing: stream.facing, canFlip: stream.canFlip,
     sourceKind, cameraError, startCamera, flip,
     busy, locked, recording, shotCount, sequenceTotal, countdown, shutterTick, status, notify,
     hasOverlay, pickOverlay, clearOverlay, importPhoto, capture,

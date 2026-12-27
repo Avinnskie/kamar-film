@@ -1,11 +1,23 @@
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export function timestamp(date: Date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate(), "-", date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map((item) => String(item).padStart(2, "0")).join("");
+/** Resolves after the browser has had a chance to paint, e.g. the shutter blink. */
+export const nextPaint = () => new Promise<void>((resolve) => {
+  const timer = setTimeout(resolve, 120);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); resolve(); }, 0));
+});
+
+export function haptic(ms: number) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch { /* not supported */ }
 }
 
-export function encodeJPEG(canvas: HTMLCanvasElement, quality = .93) {
+export function timestamp(date: Date) {
+  const join = (...parts: number[]) => parts.map((part) => String(part).padStart(2, "0")).join("");
+  return `${join(date.getFullYear(), date.getMonth() + 1, date.getDate())}-${join(date.getHours(), date.getMinutes(), date.getSeconds())}`;
+}
+
+export function encodeJPEG(canvas: HTMLCanvasElement, quality = .94) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("JPEG gagal dibuat.")), "image/jpeg", quality);
   });

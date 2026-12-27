@@ -1,238 +1,200 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ApertureMark, Icon, PillButton, StatusDot } from "@/components/atoms";
-import { BracketPreviewStrip, ZoomPillBar } from "@/components/molecules";
+import { useRef, type PointerEvent, type WheelEvent } from "react";
+import { FilmCanister, Icon, PillButton } from "@/components/atoms";
+import { BracketPreviewStrip, FocusReticle, PerfBadge, ZoomPillBar } from "@/components/molecules";
 import { useCamera } from "@/components/providers";
+import { dials } from "@/data/camera";
 import { cx } from "@/lib/media";
 
 interface ViewfinderProps {
   onImportClick: () => void;
 }
 
+interface Gesture {
+  pointers: Map<number, { x: number; y: number }>;
+  start: { x: number; y: number; time: number };
+  moved: boolean;
+  exposure: number | null;
+  pinch: { distance: number; zoom: number } | null;
+}
+
+const idle = (): Gesture => ({ pointers: new Map(), start: { x: 0, y: 0, time: 0 }, moved: false, exposure: null, pinch: null });
+const nearestExposure = (value: number) =>
+  dials.exposure.values.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best));
+
 /**
- * Primary optical viewfinder canvas:
- * - Real live MediaDevices feed or real imported image (zero dummy sample photo)
- * - Rule-of-thirds grid, countdown, shutter blink, zoom pills, original compare,
- *   and live exposure bracketing strip.
+ * The print as it will be saved: the stage is resized to the exact output ratio.
+ * Tap to focus and meter, drag vertically for exposure, pinch or scroll to zoom.
  */
 export function Viewfinder({ onImportClick }: ViewfinderProps) {
   const camera = useCamera();
-  const [blink, setBlink] = useState(false);
-
-  useEffect(() => {
-    if (!camera.shutterTick) return;
-    setBlink(true);
-    const timer = setTimeout(() => setBlink(false), 110);
-    return () => clearTimeout(timer);
-  }, [camera.shutterTick]);
-
+  const gesture = useRef<Gesture>(idle());
   const hasSource = camera.sourceKind !== "none";
-  const sourceLabel = camera.live
-    ? camera.facing === "user"
-      ? "DEPAN"
-      : "BELAKANG"
-    : camera.sourceKind === "file"
-      ? "IMPOR"
-      : "";
+  const opening = camera.busy && !camera.live && camera.sourceKind !== "file";
 
-  const torchBadge =
-    camera.live && camera.flashMode === "torch"
-      ? camera.flashSource === "torch"
-        ? "SENTER LED"
-        : "LAMPU LAYAR"
-      : null;
+  const spread = () => {
+    const [a, b] = [...gesture.current.pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const state = gesture.current;
+    if (!state.pointers.size) {
+      state.start = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+      state.moved = false;
+      state.exposure = null;
+    }
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (state.pointers.size === 2) {
+      state.pinch = { distance: Math.max(24, spread()), zoom: camera.camera.zoom };
+      state.moved = true;
+    }
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const state = gesture.current;
+    if (!state.pointers.has(event.pointerId)) return;
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (state.pinch && state.pointers.size === 2) {
+      camera.setZoom(state.pinch.zoom * spread() / state.pinch.distance);
+      return;
+    }
+    const dx = event.clientX - state.start.x;
+    const dy = event.clientY - state.start.y;
+    if (!state.moved && Math.hypot(dx, dy) > 10) {
+      state.moved = true;
+      if (camera.reticle && Math.abs(dy) > Math.abs(dx)) state.exposure = camera.camera.exposure;
+    }
+    if (state.exposure !== null) {
+      camera.holdReticle();
+      const next = nearestExposure(state.exposure - dy / 70);
+      if (next !== camera.camera.exposure) camera.setDialValue("exposure", next);
+    }
+  };
+
+  const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const state = gesture.current;
+    if (!state.pointers.delete(event.pointerId)) return;
+    if (state.pointers.size < 2) state.pinch = null;
+    if (event.type === "pointerup" && !state.moved && !state.pointers.size && event.timeStamp - state.start.time < 500) {
+      const box = event.currentTarget.getBoundingClientRect();
+      camera.focus((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+    }
+  };
+
+  const onWheel = (event: WheelEvent<HTMLDivElement>) => camera.setZoom(camera.camera.zoom * Math.exp(-event.deltaY * .0022));
 
   return (
-    <div
-      className={cx(
-        "relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-[24px]",
-        "border border-white/[0.09] bg-[#0B0B0A] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.03)]",
-      )}
-    >
-      {/* Hidden source video element fed into the film canvas engine */}
-      <video ref={camera.videoRef} autoPlay playsInline muted className="hidden" />
+    <div className="relative min-h-0 flex-1 overflow-hidden">
+      {/* Kept rendered but invisible: phones stop decoding a video that is display: none. */}
+      <video ref={camera.videoRef} autoPlay playsInline muted disablePictureInPicture aria-hidden="true" tabIndex={-1} className="pointer-events-none absolute left-1/2 top-1/2 h-px w-px opacity-[0.01]" />
 
-      {/* Live graded preview canvas */}
-      <canvas
-        ref={camera.registerPreview}
-        aria-label="Pratinjau kamera Kamar Film"
-        className={cx("h-full w-full object-contain", !hasSource && "hidden")}
-      />
+      <div className={cx("absolute inset-0 flex items-center justify-center", !hasSource && "invisible")}>
+        <div
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          onWheel={onWheel}
+          className={cx("relative touch-none select-none overflow-hidden rounded-lg transition-[filter,opacity] duration-200", opening && "opacity-60 blur-md")}
+        >
+          <canvas ref={camera.registerPreview} aria-label="Pratinjau kamera" className="block h-full w-full" />
+          {camera.effects.grid && (
+            <svg aria-hidden="true" viewBox="0 0 3 3" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
+              <path d="M1 0v3M2 0v3M0 1h3M0 2h3" stroke="#fff" strokeOpacity=".4" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
+          {camera.reticle && <FocusReticle key={camera.reticle.id} x={camera.reticle.x} y={camera.reticle.y} exposure={camera.camera.exposure} />}
+          {camera.shutterTick > 0 && <div key={camera.shutterTick} aria-hidden="true" className="kf-curtain pointer-events-none absolute inset-0 bg-black" />}
+        </div>
+      </div>
 
-      {/* Empty camera state — authentic darkroom viewfinder reticle, zero dummy photo */}
       {!hasSource && (
-        <div className="relative flex h-full w-full flex-col items-center justify-center p-6 text-center">
-          {/* Precision optical corner brackets */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-5">
-            <span className="absolute left-0 top-0 h-5 w-5 border-l border-t border-white/20" />
-            <span className="absolute right-0 top-0 h-5 w-5 border-r border-t border-white/20" />
-            <span className="absolute bottom-0 left-0 h-5 w-5 border-b border-l border-white/20" />
-            <span className="absolute bottom-0 right-0 h-5 w-5 border-b border-r border-white/20" />
-          </div>
-
-          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.03] text-[#E6E2DA]">
-            <ApertureMark className="h-7 w-7" />
-          </div>
-
-          <h2 className="mt-4 text-[15px] font-medium tracking-tight text-[#F5F3EE]">
-            {camera.busy ? "Membuka kamera…" : "Kamera siap digunakan"}
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
+          <FilmCanister preset={camera.preset} className={cx("h-28 w-[104px]", camera.busy && "animate-pulse")} />
+          <h2 className="mt-5 text-xl font-semibold tracking-tight text-paper">
+            {camera.busy ? "Membuka kamera" : `${camera.preset.name} terpasang`}
           </h2>
-
-          <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#8B867D]">
-            {camera.cameraError
-              ? camera.cameraError
-              : "Aktifkan kamera depan atau belakang, atau impor foto dari perangkat untuk menerapkan preset film."}
+          <p role={camera.cameraError ? "alert" : undefined} className="mt-1.5 max-w-[34ch] text-sm leading-relaxed text-muted">
+            {camera.cameraError || "Nyalakan kamera untuk memotret, atau cetak foto yang sudah ada dengan film ini."}
           </p>
-
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-            <PillButton
-              variant="solid"
-              size="md"
-              disabled={camera.busy}
-              onClick={() => camera.startCamera()}
-            >
-              <Icon name="camera" className="h-4 w-4" />
-              {camera.busy ? "Menghubungkan…" : "Aktifkan Kamera"}
-            </PillButton>
-
-            <PillButton
-              variant="outline"
-              size="md"
-              disabled={camera.busy}
-              onClick={onImportClick}
-            >
-              <Icon name="upload" className="h-4 w-4" />
-              Impor Foto
-            </PillButton>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <PillButton variant="solid" size="md" disabled={camera.busy} onClick={() => camera.startCamera()}>Nyalakan kamera</PillButton>
+            <PillButton size="md" disabled={camera.busy} onClick={onImportClick}>Impor foto</PillButton>
           </div>
         </div>
       )}
 
-      {/* Rule-of-thirds grid overlay */}
-      {hasSource && camera.effects.grid && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
-          <div className="absolute inset-y-0 left-1/3 w-px bg-white/20" />
-          <div className="absolute inset-y-0 left-2/3 w-px bg-white/20" />
-          <div className="absolute inset-x-0 top-1/3 h-px bg-white/20" />
-          <div className="absolute inset-x-0 top-2/3 h-px bg-white/20" />
-        </div>
-      )}
-
-      {/* Subtle top HUD badges inside viewfinder */}
       {hasSource && (
-        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-black/55 px-2.5 py-1 font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-[#ECE8DF] backdrop-blur-md">
-              <StatusDot tone={camera.live ? "live" : "accent"} />
-              {sourceLabel}
-            </span>
+        <>
+          <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
+            {camera.options.stats ? <PerfBadge statsRef={camera.statsRef} /> : <span />}
+            <div className={cx("flex flex-col items-end gap-2 transition-opacity", camera.status ? "opacity-0" : "pointer-events-auto")}>
+              {camera.sourceKind === "file" && (
+                <PillButton size="xs" className="bg-black/55" onClick={() => camera.startCamera()}>
+                  <Icon name="camera" className="h-4 w-4" />
+                  Kembali ke kamera
+                </PillButton>
+              )}
+              {camera.sequenceTotal > 0 && (
+                <span className="rounded-full bg-black/55 px-3 py-1.5 text-[13px] font-semibold tabular-nums text-film">
+                  Frame {Math.min(camera.shotCount + 1, camera.sequenceTotal)} dari {camera.sequenceTotal}
+                </span>
+              )}
+            </div>
+          </div>
 
-            {torchBadge && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#E2B86B]/55 bg-[#E2B86B]/20 px-2.5 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-[#F7DA97] backdrop-blur-md">
-                <StatusDot tone="accent" />
-                {torchBadge}
-              </span>
-            )}
-
-            {camera.sourceKind === "file" && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2">
+            <div className="pointer-events-auto relative pb-2.5">
+              <ZoomPillBar zoom={camera.camera.zoom} stops={camera.zoomRange.stops} disabled={camera.busy} onChange={camera.setZoom} />
               <button
                 type="button"
-                onClick={() => camera.startCamera()}
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-[#DDD9D0] backdrop-blur-md transition hover:border-white/35 hover:text-white"
+                disabled={camera.locked}
+                aria-pressed={camera.compare}
+                onClick={camera.toggleCompare}
+                title="Bandingkan dengan gambar asli"
+                aria-label="Bandingkan dengan gambar asli"
+                className={cx(
+                  "absolute left-full top-0 ml-2 flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:opacity-40",
+                  camera.compare ? "bg-film text-black" : "bg-black/45 text-paper hover:bg-black/70",
+                )}
               >
-                <Icon name="camera" className="h-3 w-3" />
-                Buka Kamera
+                <Icon name="compare" className="h-5 w-5" />
               </button>
+            </div>
+            {camera.bracketActive && (
+              <div className="pointer-events-auto w-full">
+                <BracketPreviewStrip
+                  offsets={camera.offsets}
+                  selectedOffset={camera.bracketOffset}
+                  disabled={camera.locked}
+                  onSelect={(offset) => {
+                    camera.setBracketOffset(offset);
+                    if (camera.compare) camera.toggleCompare();
+                  }}
+                  registerThumb={camera.registerBracketThumb}
+                />
+              </div>
             )}
           </div>
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            {camera.sequenceTotal > 0 && (
-              <span className="rounded-full border border-[#E2B86B]/50 bg-black/65 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#E2B86B] tabular-nums backdrop-blur-md">
-                FRAME {Math.min(camera.shotCount + 1, camera.sequenceTotal)}/{camera.sequenceTotal}
-              </span>
-            )}
-
-            <button
-              type="button"
-              disabled={camera.locked}
-              aria-pressed={camera.compare}
-              onClick={camera.toggleCompare}
-              className={cx(
-                "rounded-full border px-2.5 py-1 font-mono text-[9px] font-medium uppercase tracking-[0.12em] backdrop-blur-md transition-all",
-                "disabled:pointer-events-none disabled:opacity-40",
-                camera.compare
-                  ? "border-[#E2B86B]/85 bg-[#E2B86B]/20 text-[#E2B86B]"
-                  : "border-white/[0.14] bg-black/55 text-white/80 hover:border-white/30 hover:text-white",
-              )}
-            >
-              {camera.compare ? "ASLI" : "BANDING"}
-            </button>
-          </div>
-        </div>
+        </>
       )}
 
-      {/* Floating zoom selector */}
-      {hasSource && (
-        <div
-          className={cx(
-            "pointer-events-auto absolute left-1/2 z-20 -translate-x-1/2 transition-all duration-200",
-            camera.bracketActive ? "bottom-[106px] sm:bottom-[114px]" : "bottom-3",
-          )}
-        >
-          <ZoomPillBar
-            zoom={camera.camera.zoom}
-            disabled={camera.locked}
-            onChange={(value) => camera.setDialValue("zoom", value)}
-          />
-        </div>
-      )}
-
-      {/* Live exposure bracketing preview strip (inside bottom of viewfinder) */}
-      {hasSource && camera.bracketActive && (
-        <BracketPreviewStrip
-          offsets={camera.offsets}
-          selectedOffset={camera.bracketOffset}
-          disabled={camera.locked}
-          onSelect={(offset) => {
-            camera.setBracketOffset(offset);
-            if (camera.compare) camera.toggleCompare();
-          }}
-          registerThumb={camera.registerBracketThumb}
-        />
-      )}
-
-      {/* Self-timer countdown overlay */}
       {camera.countdown > 0 && (
-        <div
-          role="status"
-          aria-live="assertive"
-          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/35 backdrop-blur-[2px]"
-        >
-          <span className="font-mono text-7xl font-light tracking-tight text-[#F5F3EE] drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)]">
+        <div role="status" aria-live="assertive" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span key={camera.countdown} className="kf-sheet text-[112px] font-semibold leading-none tabular-nums text-paper [text-shadow:0_4px_32px_rgb(0_0_0/0.6)]">
             {camera.countdown}
           </span>
         </div>
       )}
 
-      {/* Mechanical shutter blink feedback */}
-      {blink && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 bg-black/75" />
-      )}
-
-      {/* Transient toast notification inside viewfinder */}
       {camera.status && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={cx(
-            "pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/15 bg-black/80 px-3.5 py-1.5 text-center font-mono text-[11px] text-[#F5F3EE] shadow-lg backdrop-blur-md",
-            camera.bracketActive ? "top-12" : "top-12",
-          )}
-        >
+        <p role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-3 w-max max-w-[86%] -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-center text-[13px] text-paper">
           {camera.status}
-        </div>
+        </p>
       )}
     </div>
   );

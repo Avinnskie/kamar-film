@@ -1,11 +1,17 @@
 export { BracketControlBar } from "./BracketControlBar";
 export { BracketPreviewStrip } from "./BracketPreviewStrip";
 export { DialRulerBar } from "./DialRulerBar";
+export { EffectRail } from "./EffectRail";
 export { ExposureReadoutBar } from "./ExposureReadoutBar";
+export { FilmRail } from "./FilmRail";
 export { FilmStockCard } from "./FilmStockCard";
 export { FlashIndicator } from "./FlashIndicator";
+export { FocusReticle } from "./FocusReticle";
 export { GalleryThumbButton } from "./GalleryThumbButton";
 export { ModeSwitcher } from "./ModeSwitcher";
+export { PerfBadge } from "./PerfBadge";
 export { ShutterButton } from "./ShutterButton";
+export { ThumbPicker, type ThumbOption } from "./ThumbPicker";
 export { TopTelemetryPill } from "./TopTelemetryPill";
+export { TrayTabs, type TrayTab } from "./TrayTabs";
 export { ZoomPillBar } from "./ZoomPillBar";
