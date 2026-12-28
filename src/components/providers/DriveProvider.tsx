@@ -3,7 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { STORAGE_ID } from "@/data/brand";
 
+/** open: local development · passcode: protected · closed: public site without a passcode. */
+type DriveGate = "open" | "passcode" | "closed";
+
 interface DriveStatusResponse {
+  gate: DriveGate;
+  owner: boolean;
   configured: boolean;
   connected: boolean;
   email: string | null;
@@ -12,6 +17,11 @@ interface DriveStatusResponse {
 }
 
 interface DriveContextValue {
+  gate: DriveGate;
+  /** Drive features exist only for the site owner; visitors never see them. */
+  owner: boolean;
+  unlock: (passcode: string) => Promise<void>;
+  lock: () => Promise<void>;
   configured: boolean;
   connected: boolean;
   loading: boolean;
@@ -32,6 +42,8 @@ const AUTO_UPLOAD_KEY = `${STORAGE_ID}.drive-auto-upload`;
 const DriveContext = createContext<DriveContextValue | null>(null);
 
 export function DriveProvider({ children }: { children: ReactNode }) {
+  const [gate, setGate] = useState<DriveGate>("passcode");
+  const [owner, setOwner] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -47,6 +59,8 @@ export function DriveProvider({ children }: { children: ReactNode }) {
       const response = await fetch("/api/drive/status", { cache: "no-store" });
       if (!response.ok) throw new Error("Gagal memeriksa status Google Drive.");
       const data = (await response.json()) as DriveStatusResponse;
+      setGate(data.gate);
+      setOwner(data.owner);
       setConfigured(data.configured);
       setConnected(data.connected);
       setEmail(data.email);
@@ -70,7 +84,7 @@ export function DriveProvider({ children }: { children: ReactNode }) {
     const driveFlag = url.searchParams.get("drive");
     const reason = url.searchParams.get("reason");
     if (driveFlag === "connected") {
-      setMessage("Google Drive terhubung permanen.");
+      setMessage("Google Drive terhubung.");
       url.searchParams.delete("drive");
       url.searchParams.delete("reason");
       window.history.replaceState({}, "", url.pathname + url.search);
@@ -90,6 +104,24 @@ export function DriveProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(AUTO_UPLOAD_KEY, String(value));
     } catch { /* storage blocked */ }
   }, []);
+
+  const unlock = useCallback(async (passcode: string) => {
+    const response = await fetch("/api/drive/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode }),
+    });
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error || "Kode tidak dapat diperiksa. Coba lagi.");
+    }
+    await refresh();
+  }, [refresh]);
+
+  const lock = useCallback(async () => {
+    await fetch("/api/drive/unlock", { method: "DELETE" });
+    await refresh();
+  }, [refresh]);
 
   const connect = useCallback(() => {
     window.location.assign("/api/drive/auth");
@@ -128,7 +160,9 @@ export function DriveProvider({ children }: { children: ReactNode }) {
     const form = new FormData();
     form.append("file", file);
     const response = await fetch("/api/drive/upload", { method: "POST", body: form });
-    const data = (await response.json()) as { webViewLink?: string; error?: string };
+    // The host itself refuses oversized files, without a JSON answer.
+    if (response.status === 413) throw new Error("Berkas terlalu besar untuk server. Unduh lalu unggah manual.");
+    const data = (await response.json().catch(() => ({}))) as { webViewLink?: string; error?: string };
     if (!response.ok || !data.webViewLink) {
       await refresh();
       throw new Error(data.error || "Unggah ke Google Drive gagal.");
@@ -137,6 +171,10 @@ export function DriveProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<DriveContextValue>(() => ({
+    gate,
+    owner,
+    unlock,
+    lock,
     configured,
     connected,
     loading,
@@ -151,7 +189,7 @@ export function DriveProvider({ children }: { children: ReactNode }) {
     disconnect,
     openFolder,
     upload,
-  }), [configured, connected, loading, email, displayName, autoUpload, setAutoUpload, message, origin, refresh, connect, disconnect, openFolder, upload]);
+  }), [gate, owner, unlock, lock, configured, connected, loading, email, displayName, autoUpload, setAutoUpload, message, origin, refresh, connect, disconnect, openFolder, upload]);
 
   return <DriveContext.Provider value={value}>{children}</DriveContext.Provider>;
 }

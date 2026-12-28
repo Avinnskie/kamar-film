@@ -46,7 +46,9 @@ export function QuickMenuSheet({ onImportClick }: QuickMenuSheetProps) {
               camera.openSheet("gallery");
             }}
           />
-          <MenuRow icon="cloud" label="Google Drive" live={drive.connected} detail={drive.connected ? "Terhubung" : "Belum terhubung"} onClick={() => camera.openSheet("drive")} />
+          {drive.owner && (
+            <MenuRow icon="cloud" label="Google Drive" live={drive.connected} detail={drive.connected ? "Terhubung" : "Belum terhubung"} onClick={() => camera.openSheet("drive")} />
+          )}
           <MenuRow
             icon="camera" label={camera.live ? "Mulai ulang kamera" : "Nyalakan kamera"}
             onClick={() => {
@@ -70,6 +72,11 @@ export function QuickMenuSheet({ onImportClick }: QuickMenuSheetProps) {
           )}
           <ToggleSwitch label="Info performa" description="Tampilkan fps dan jeda gambar" checked={options.stats} onChange={(value) => setOption("stats", value)} />
         </div>
+        {!drive.owner && (
+          <button type="button" onClick={() => camera.openSheet("drive")} className="min-h-12 w-full text-left text-[13px] text-faint transition-colors hover:text-paper">
+            Akses pemilik
+          </button>
+        )}
       </div>
     </DialogSheet>
   );

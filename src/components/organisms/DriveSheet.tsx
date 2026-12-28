@@ -1,11 +1,62 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { DialogSheet, Icon, PillButton, StatusDot, ToggleSwitch } from "@/components/atoms";
 import { useCamera, useDrive } from "@/components/providers";
 import { brand } from "@/data/brand";
 
-/** Personal server-backed Google Drive connection & auto-sync sheet. */
+/** Asks for the owner's passcode, or explains what the server still needs. */
+function OwnerForm() {
+  const drive = useDrive();
+  const [passcode, setPasscode] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  if (drive.gate === "closed") {
+    return (
+      <p className="text-sm leading-relaxed text-muted">
+        Fitur pemilik belum aktif. Tambahkan <code className="font-mono text-paper">DRIVE_PASSCODE</code> (minimal 10 karakter)
+        di Environment Variables server, lalu deploy ulang.
+      </p>
+    );
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setChecking(true);
+    setError("");
+    try {
+      await drive.unlock(passcode);
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <label htmlFor="owner-passcode" className="text-sm text-muted">Masukkan kode pemilik. Cukup sekali di perangkat ini.</label>
+      <input
+        id="owner-passcode"
+        type="password"
+        autoComplete="current-password"
+        required
+        value={passcode}
+        onChange={(event) => setPasscode(event.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? "owner-passcode-error" : undefined}
+        className="h-12 w-full rounded-xl bg-black/50 px-4 text-base text-paper"
+      />
+      {error && <p id="owner-passcode-error" role="alert" className="text-[13px] text-[#ff8a80]">{error}</p>}
+      <PillButton type="submit" size="md" variant="solid" disabled={checking || !passcode} className="w-full">
+        {checking ? "Memeriksa" : "Buka"}
+      </PillButton>
+    </form>
+  );
+}
+
+/** The owner's Google Drive connection and automatic saving. */
 export function DriveSheet() {
   const camera = useCamera();
   const drive = useDrive();
@@ -16,6 +67,14 @@ export function DriveSheet() {
   }, [open, drive.refresh]);
 
   const redirectUri = drive.origin ? `${drive.origin}/api/drive/callback` : "http://localhost:3000/api/drive/callback";
+
+  if (!drive.owner) {
+    return (
+      <DialogSheet open={open} size="sm" title="Akses pemilik" onClose={camera.closeSheet}>
+        <OwnerForm />
+      </DialogSheet>
+    );
+  }
 
   return (
     <DialogSheet
@@ -47,20 +106,20 @@ export function DriveSheet() {
                   <p className="mt-0.5 truncate text-[13px] text-film">{drive.email}</p>
                 )}
                 <p className="mt-2 text-[13px] text-faint">
-                  Koneksi dikelola permanen oleh server Next.js. Semua hasil tersimpan ke folder pribadi{" "}
-                  <strong className="font-medium text-paper">{brand.name}</strong> tanpa perlu login ulang.
+                  Hasil foto dan video disimpan ke folder{" "}
+                  <strong className="font-medium text-paper">{brand.name}</strong> di Drive Anda.
                 </p>
               </>
             ) : drive.configured ? (
               <p>
-                Kredensial Google Cloud sudah siap di server. Tekan tombol di bawah sekali saja untuk
-                menghubungkan folder pribadi <strong className="font-medium text-paper">{brand.name}</strong> secara permanen.
+                Login sekali dengan akun Google Anda. Foto dan video akan disimpan ke folder{" "}
+                <strong className="font-medium text-paper">{brand.name}</strong> di Drive Anda.
               </p>
             ) : (
               <p>
                 Tambahkan <code className="font-mono text-paper">GOOGLE_CLIENT_ID</code> dan{" "}
-                <code className="font-mono text-paper">GOOGLE_CLIENT_SECRET</code> di file{" "}
-                <code className="font-mono text-paper">.env.local</code>, lalu muat ulang status ini.
+                <code className="font-mono text-paper">GOOGLE_CLIENT_SECRET</code> di pengaturan
+                server, lalu periksa lagi.
               </p>
             )}
           </div>
@@ -124,6 +183,12 @@ export function DriveSheet() {
             </PillButton>
           )}
         </div>
+
+        {drive.gate === "passcode" && (
+          <PillButton size="sm" variant="subtle" disabled={drive.loading} onClick={drive.lock} className="self-start">
+            Kunci di perangkat ini
+          </PillButton>
+        )}
 
         {!drive.connected && (
           <div className="border-t border-white/8 pt-4 text-[13px] leading-relaxed text-faint">

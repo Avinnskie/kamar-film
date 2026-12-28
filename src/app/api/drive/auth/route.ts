@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isOwner } from "@/lib/drive-owner";
 import { buildAuthUrl, createOAuthState, OAUTH_STATE_COOKIE } from "@/lib/drive-server";
 
 export const dynamic = "force-dynamic";
@@ -6,6 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const origin = request.nextUrl.origin;
   try {
+    if (!isOwner(request)) throw new Error("Masukkan kode pemilik dulu.");
     const state = createOAuthState();
     const url = buildAuthUrl(origin, state);
     const response = NextResponse.redirect(url);

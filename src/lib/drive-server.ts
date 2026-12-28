@@ -28,25 +28,37 @@ interface DriveAccount {
   displayName: string;
 }
 
-interface DriveRuntimeState {
-  refreshTokenOverride: string | null;
-  disconnected: boolean;
+/** One Google login and what has been learned about it, cached per server instance. */
+export interface DriveSession {
+  refreshToken: string;
   accessCache: TokenCache | null;
   folderId: string | null;
   account: DriveAccount | null;
+}
+
+interface DriveRuntimeState {
+  refreshTokenOverride: string | null;
+  disconnected: boolean;
+  sessions: Map<string, DriveSession>;
   pendingStates: Map<string, number>;
+}
+
+/** Google no longer accepts this login; the owner has to connect again. */
+export class DriveLoginExpired extends Error {
+  constructor() {
+    super("Sesi Google Drive dicabut atau kedaluwarsa. Hubungkan ulang Drive.");
+  }
 }
 
 const globalForDrive = globalThis as typeof globalThis & { __discaDrive?: DriveRuntimeState };
 const runtime: DriveRuntimeState = (globalForDrive.__discaDrive ??= {
   refreshTokenOverride: null,
   disconnected: false,
-  accessCache: null,
-  folderId: null,
-  account: null,
+  sessions: new Map<string, DriveSession>(),
   pendingStates: new Map<string, number>(),
 });
 runtime.pendingStates ??= new Map<string, number>();
+runtime.sessions ??= new Map<string, DriveSession>();
 
 function readEnvLocal(): Record<string, string> {
   try {
@@ -71,7 +83,7 @@ function readEnvLocal(): Record<string, string> {
   }
 }
 
-function getConfigValue(key: string): string {
+export function getConfigValue(key: string): string {
   const fromFile = readEnvLocal()[key];
   if (fromFile !== undefined && fromFile !== "") return fromFile;
   return (process.env[key] || "").trim();
@@ -127,6 +139,18 @@ export function getCredentials() {
   };
 }
 
+/** Session for a login: the one kept in the owner's browser if given, otherwise the server's own. */
+export function driveSession(browserToken = ""): DriveSession {
+  const refreshToken = browserToken || getCredentials().refreshToken;
+  if (!refreshToken) throw new Error("Google Drive belum terhubung.");
+  let session = runtime.sessions.get(refreshToken);
+  if (!session) {
+    session = { refreshToken, accessCache: null, folderId: null, account: null };
+    runtime.sessions.set(refreshToken, session);
+  }
+  return session;
+}
+
 export function createOAuthState() {
   const state = crypto.randomBytes(24).toString("hex");
   const now = Date.now();
@@ -170,7 +194,8 @@ export function buildAuthUrl(origin: string, state: string) {
   return `${OAUTH_AUTH_URL}?${params.toString()}`;
 }
 
-export async function exchangeCodeForTokens(code: string, origin: string) {
+/** Finishes the login and returns the refresh token. */
+export async function exchangeCodeForTokens(code: string, origin: string): Promise<string> {
   const { clientId, clientSecret } = getCredentials();
   if (!clientId || !clientSecret) {
     throw new Error("Kredensial Google Cloud belum diatur di .env.local.");
@@ -208,24 +233,23 @@ export async function exchangeCodeForTokens(code: string, origin: string) {
 
   runtime.disconnected = false;
   runtime.refreshTokenOverride = refreshToken;
-  runtime.accessCache = {
+  driveSession(refreshToken).accessCache = {
     accessToken: payload.access_token,
     expiry: Date.now() + Math.max(60, Number(payload.expires_in || 3600) - 60) * 1000,
   };
-  runtime.folderId = null;
-  runtime.account = null;
 
   upsertEnvLocal({ GOOGLE_REFRESH_TOKEN: refreshToken });
-  await fetchAccountInfo().catch(() => null);
+  return refreshToken;
 }
 
-async function getAccessToken(forceRefresh = false): Promise<string> {
-  if (!forceRefresh && runtime.accessCache && runtime.accessCache.expiry > Date.now()) {
-    return runtime.accessCache.accessToken;
+async function getAccessToken(session: DriveSession, forceRefresh = false): Promise<string> {
+  if (!forceRefresh && session.accessCache && session.accessCache.expiry > Date.now()) {
+    return session.accessCache.accessToken;
   }
 
-  const { clientId, clientSecret, refreshToken } = getCredentials();
-  if (!clientId || !clientSecret || !refreshToken) {
+  const { clientId, clientSecret, refreshToken: serverToken } = getCredentials();
+  const { refreshToken } = session;
+  if (!clientId || !clientSecret) {
     throw new Error("Google Drive belum terhubung.");
   }
 
@@ -250,25 +274,28 @@ async function getAccessToken(forceRefresh = false): Promise<string> {
 
   if (!response.ok || !payload.access_token) {
     if (payload.error === "invalid_grant") {
-      runtime.accessCache = null;
-      runtime.refreshTokenOverride = null;
-      runtime.disconnected = true;
-      runtime.account = null;
-      upsertEnvLocal({ GOOGLE_REFRESH_TOKEN: null });
-      throw new Error("Sesi Google Drive dicabut atau kedaluwarsa. Hubungkan ulang Drive.");
+      runtime.sessions.delete(refreshToken);
+      if (refreshToken === serverToken) dropServerToken();
+      throw new DriveLoginExpired();
     }
     throw new Error(payload.error_description || "Gagal menyegarkan token Google Drive.");
   }
 
-  runtime.accessCache = {
+  session.accessCache = {
     accessToken: payload.access_token,
     expiry: Date.now() + Math.max(60, Number(payload.expires_in || 3600) - 60) * 1000,
   };
   return payload.access_token;
 }
 
-async function driveFetch(url: string, init: RequestInit = {}, retried = false): Promise<Response> {
-  const token = await getAccessToken(retried);
+function dropServerToken() {
+  runtime.refreshTokenOverride = null;
+  runtime.disconnected = true;
+  upsertEnvLocal({ GOOGLE_REFRESH_TOKEN: null });
+}
+
+async function driveFetch(session: DriveSession, url: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const token = await getAccessToken(session, retried);
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -279,38 +306,36 @@ async function driveFetch(url: string, init: RequestInit = {}, retried = false):
   });
 
   if (response.status === 401 && !retried) {
-    runtime.accessCache = null;
-    return driveFetch(url, init, true);
+    session.accessCache = null;
+    return driveFetch(session, url, init, true);
   }
   return response;
 }
 
-export async function fetchAccountInfo(): Promise<DriveAccount | null> {
-  if (runtime.account) return runtime.account;
-  const { connected } = getCredentials();
-  if (!connected) return null;
+async function fetchAccountInfo(session: DriveSession): Promise<DriveAccount | null> {
+  if (session.account) return session.account;
 
-  const response = await driveFetch(`${DRIVE_API}/about?fields=user(displayName,emailAddress)`);
+  const response = await driveFetch(session, `${DRIVE_API}/about?fields=user(displayName,emailAddress)`);
   if (!response.ok) return null;
   const data = (await response.json()) as { user?: { displayName?: string; emailAddress?: string } };
   if (!data.user?.emailAddress) return null;
-  runtime.account = {
+  session.account = {
     email: data.user.emailAddress,
     displayName: data.user.displayName || data.user.emailAddress,
   };
-  return runtime.account;
+  return session.account;
 }
 
 /** Cosmetic only: uploads keep working if it fails, and links do not change. */
-async function renameFolder(id: string) {
-  await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id`, {
+async function renameFolder(session: DriveSession, id: string) {
+  await driveFetch(session, `${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: brand.name }),
   }).catch(() => undefined);
 }
 
-export async function ensureDriveFolder(): Promise<{ id: string; url: string }> {
+export async function ensureDriveFolder(session: DriveSession): Promise<{ id: string; url: string }> {
   const { pinnedFolderId } = getCredentials();
   if (pinnedFolderId) {
     return {
@@ -318,10 +343,10 @@ export async function ensureDriveFolder(): Promise<{ id: string; url: string }> 
       url: `https://drive.google.com/drive/folders/${encodeURIComponent(pinnedFolderId)}`,
     };
   }
-  if (runtime.folderId) {
+  if (session.folderId) {
     return {
-      id: runtime.folderId,
-      url: `https://drive.google.com/drive/folders/${encodeURIComponent(runtime.folderId)}`,
+      id: session.folderId,
+      url: `https://drive.google.com/drive/folders/${encodeURIComponent(session.folderId)}`,
     };
   }
 
@@ -331,23 +356,23 @@ export async function ensureDriveFolder(): Promise<{ id: string; url: string }> 
     orderBy: "createdTime",
     pageSize: "1",
   });
-  const searchRes = await driveFetch(`${DRIVE_API}/files?${params.toString()}`);
+  const searchRes = await driveFetch(session, `${DRIVE_API}/files?${params.toString()}`);
   if (!searchRes.ok) {
     throw new Error(`Gagal memeriksa folder Google Drive (${searchRes.status}).`);
   }
   const searchData = (await searchRes.json()) as { files?: { id: string; name?: string }[] };
   const found = searchData.files?.[0];
   if (found?.id) {
-    runtime.folderId = found.id;
+    session.folderId = found.id;
     // Folders made before the rename follow the new name; one the user renamed is left alone.
-    if (found.name === FORMER_FOLDER_NAME) await renameFolder(found.id);
+    if (found.name === FORMER_FOLDER_NAME) await renameFolder(session, found.id);
     return {
-      id: runtime.folderId,
-      url: `https://drive.google.com/drive/folders/${encodeURIComponent(runtime.folderId)}`,
+      id: session.folderId,
+      url: `https://drive.google.com/drive/folders/${encodeURIComponent(session.folderId)}`,
     };
   }
 
-  const createRes = await driveFetch(`${DRIVE_API}/files?fields=id`, {
+  const createRes = await driveFetch(session, `${DRIVE_API}/files?fields=id`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -361,20 +386,20 @@ export async function ensureDriveFolder(): Promise<{ id: string; url: string }> 
   }
   const created = (await createRes.json()) as { id?: string };
   if (!created.id) throw new Error("Google Drive belum mengembalikan ID folder.");
-  runtime.folderId = created.id;
+  session.folderId = created.id;
   return {
-    id: runtime.folderId,
-    url: `https://drive.google.com/drive/folders/${encodeURIComponent(runtime.folderId)}`,
+    id: session.folderId,
+    url: `https://drive.google.com/drive/folders/${encodeURIComponent(session.folderId)}`,
   };
 }
 
-export async function uploadFileToDrive(file: File): Promise<{ id: string; name: string; webViewLink: string }> {
-  const folder = await ensureDriveFolder();
+export async function uploadFileToDrive(session: DriveSession, file: File): Promise<{ id: string; name: string; webViewLink: string }> {
+  const folder = await ensureDriveFolder(session);
   const mimeType = file.type || "application/octet-stream";
   const bytes = Buffer.from(await file.arrayBuffer());
   const fields = "id,name,webViewLink";
 
-  const initRes = await driveFetch(`${DRIVE_UPLOAD_API}?uploadType=resumable&fields=${fields}`, {
+  const initRes = await driveFetch(session, `${DRIVE_UPLOAD_API}?uploadType=resumable&fields=${fields}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json; charset=UTF-8",
@@ -397,7 +422,7 @@ export async function uploadFileToDrive(file: File): Promise<{ id: string; name:
     throw new Error("Sesi unggah Google Drive tidak tersedia.");
   }
 
-  const putRes = await driveFetch(location, {
+  const putRes = await driveFetch(session, location, {
     method: "PUT",
     headers: { "Content-Type": mimeType },
     body: bytes,
@@ -422,52 +447,50 @@ export async function uploadFileToDrive(file: File): Promise<{ id: string; name:
   };
 }
 
-export async function disconnectDrive() {
-  const { refreshToken } = getCredentials();
+/** Withdraws the app's access at Google, which ends the login on every device. */
+export async function disconnectDrive(browserToken = "") {
+  const { refreshToken: serverToken } = getCredentials();
+  const refreshToken = browserToken || serverToken;
   if (refreshToken) {
-    fetch(`${OAUTH_REVOKE_URL}?token=${encodeURIComponent(refreshToken)}`, {
+    // Awaited: a serverless function may be frozen as soon as it has answered.
+    await fetch(OAUTH_REVOKE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: refreshToken }),
+      signal: AbortSignal.timeout(10_000),
     }).catch(() => undefined);
   }
-  runtime.disconnected = true;
-  runtime.refreshTokenOverride = null;
-  runtime.accessCache = null;
-  runtime.folderId = null;
-  runtime.account = null;
-  upsertEnvLocal({ GOOGLE_REFRESH_TOKEN: null });
+  runtime.sessions.clear();
+  dropServerToken();
 }
 
-export async function getDriveStatus() {
-  const creds = getCredentials();
-  if (!creds.connected) {
-    return {
-      configured: creds.configured,
-      connected: false,
-      email: null,
-      displayName: null,
-      folderUrl: null,
-    };
-  }
+export interface DriveStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  displayName: string | null;
+  folderUrl: string | null;
+}
+
+export const noDrive = (configured: boolean): DriveStatus =>
+  ({ configured, connected: false, email: null, displayName: null, folderUrl: null });
+
+/** Throws DriveLoginExpired when Google rejects the login. */
+export async function getDriveStatus(browserToken = ""): Promise<DriveStatus> {
+  const { configured, connected } = getCredentials();
+  if (!configured || (!connected && !browserToken)) return noDrive(configured);
+  const session = driveSession(browserToken);
   try {
-    const account = await fetchAccountInfo();
-    const folder = runtime.folderId
-      ? `https://drive.google.com/drive/folders/${encodeURIComponent(runtime.folderId)}`
-      : null;
+    const account = await fetchAccountInfo(session);
     return {
-      configured: true,
+      configured,
       connected: true,
       email: account?.email ?? null,
       displayName: account?.displayName ?? null,
-      folderUrl: folder,
+      folderUrl: session.folderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(session.folderId)}` : null,
     };
-  } catch {
-    return {
-      configured: creds.configured,
-      connected: false,
-      email: null,
-      displayName: null,
-      folderUrl: null,
-    };
+  } catch (error) {
+    if (error instanceof DriveLoginExpired) throw error;
+    return noDrive(configured);
   }
 }

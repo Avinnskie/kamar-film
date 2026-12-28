@@ -55,6 +55,21 @@ Buka [http://localhost:3000](http://localhost:3000). Untuk pengujian kamera dan 
 npm run dev:https
 ```
 
-## Konfigurasi Google Drive Pribadi (Permanen)
+## Google Drive pemilik
 
-Salin `.env.example` menjadi `.env.local` lalu isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (OAuth 2.0 Web Application dengan Authorized Redirect URI `http://localhost:3000/api/drive/callback`), lalu klik **Hubungkan Google Drive (1× Login)** di dalam aplikasi. Server Next.js akan menyimpan `GOOGLE_REFRESH_TOKEN` otomatis di `.env.local` dan menyinkronkan setiap foto/video baru ke folder pribadi **Disca Film**.
+Situsnya publik, tetapi Drive hanya untuk pemilik. Pengunjung tidak melihat fitur Drive; pemilik membukanya lewat **Menu → Akses pemilik** dengan kode rahasia.
+
+| Variabel | Lokal (`.env.local`) | Produksi (Vercel) |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | wajib | wajib |
+| `DRIVE_PASSCODE` (minimal 10 karakter) | opsional; tanpa kode, Drive terbuka saat `npm run dev` | wajib; tanpa kode, Drive mati |
+| `GOOGLE_REFRESH_TOKEN` | diisi otomatis setelah login | opsional |
+
+Alamat redirect yang harus terdaftar di OAuth client Google (Google Auth Platform → Clients):
+
+```text
+https://disca-film.vercel.app/api/drive/callback
+http://localhost:3000/api/drive/callback
+```
+
+Kalau domain berganti, cukup daftarkan alamat barunya; kode mengikuti domain yang sedang dibuka. Disk di Vercel tidak bisa ditulisi, jadi login yang dibuat di sana disimpan terenkripsi di cookie browser pemilik dan berlaku per perangkat.

@@ -96,7 +96,7 @@ export function GallerySheet() {
           <Icon name="gallery" className="h-9 w-9 text-faint" />
           <p className="mt-4 text-base font-semibold text-paper">Belum ada foto</p>
           <p className="mt-1.5 max-w-[34ch] text-sm leading-relaxed text-muted">
-            Hasil jepretan tersimpan otomatis di perangkat ini, siap diunduh atau dikirim ke Google Drive.
+            Hasil jepretan tersimpan otomatis di perangkat ini, siap {drive.owner ? "diunduh atau dikirim ke Google Drive" : "diunduh dan dibagikan"}.
           </p>
         </div>
       ) : (
@@ -133,17 +133,19 @@ export function GallerySheet() {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <PillButton
-              size="md"
-              variant="solid"
-              disabled={saving || Boolean(variant.savedLink)}
-              onClick={handleUpload}
-              className="min-w-[180px] flex-1 sm:flex-none"
-            >
-              <Icon name={variant.savedLink ? "check" : "cloud"} className="h-[18px] w-[18px]" />
-              {saving ? "Mengunggah" : variant.savedLink ? "Tersimpan di Drive" : "Simpan ke Drive"}
-            </PillButton>
-            <PillButton size="md" disabled={saving} onClick={handleDownload}>
+            {drive.owner && (
+              <PillButton
+                size="md"
+                variant="solid"
+                disabled={saving || Boolean(variant.savedLink)}
+                onClick={handleUpload}
+                className="min-w-[180px] flex-1 sm:flex-none"
+              >
+                <Icon name={variant.savedLink ? "check" : "cloud"} className="h-[18px] w-[18px]" />
+                {saving ? "Mengunggah" : variant.savedLink ? "Tersimpan di Drive" : "Simpan ke Drive"}
+              </PillButton>
+            )}
+            <PillButton size="md" variant={drive.owner ? "outline" : "solid"} disabled={saving} onClick={handleDownload}>
               <Icon name="download" className="h-[18px] w-[18px]" />
               Unduh
             </PillButton>

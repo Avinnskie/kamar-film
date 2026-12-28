@@ -125,10 +125,12 @@ export function StudioTemplate() {
               Galeri
               {gallery.shots.length > 0 && <span className="tabular-nums text-film">{gallery.shots.length}</span>}
             </PillButton>
-            <PillButton onClick={() => camera.openSheet("drive")}>
-              <StatusDot tone={drive.connected ? "live" : "muted"} />
-              Google Drive
-            </PillButton>
+            {drive.owner && (
+              <PillButton onClick={() => camera.openSheet("drive")}>
+                <StatusDot tone={drive.connected ? "live" : "muted"} />
+                Google Drive
+              </PillButton>
+            )}
           </div>
         </header>
 
