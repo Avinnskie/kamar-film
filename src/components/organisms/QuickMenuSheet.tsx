@@ -2,6 +2,7 @@
 
 import { DialogSheet, Icon, StatusDot, ToggleSwitch, type IconName } from "@/components/atoms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
+import { brand } from "@/data/brand";
 
 interface QuickMenuSheetProps {
   onImportClick: () => void;
@@ -65,7 +66,7 @@ export function QuickMenuSheet({ onImportClick }: QuickMenuSheetProps) {
             <ToggleSwitch label="Foto resolusi penuh" description="Pakai seluruh sensor; rana terasa sedikit lebih lambat" checked={options.fullRes} onChange={(value) => setOption("fullRes", value)} />
           )}
           {drive.connected && (
-            <ToggleSwitch label="Simpan otomatis ke Drive" description={drive.email || "Folder Kamar Film"} checked={drive.autoUpload} onChange={drive.setAutoUpload} />
+            <ToggleSwitch label="Simpan otomatis ke Drive" description={drive.email || `Folder ${brand.name}`} checked={drive.autoUpload} onChange={drive.setAutoUpload} />
           )}
           <ToggleSwitch label="Info performa" description="Tampilkan fps dan jeda gambar" checked={options.stats} onChange={(value) => setOption("stats", value)} />
         </div>

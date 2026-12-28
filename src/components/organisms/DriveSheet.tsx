@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { DialogSheet, Icon, PillButton, StatusDot, ToggleSwitch } from "@/components/atoms";
 import { useCamera, useDrive } from "@/components/providers";
+import { brand } from "@/data/brand";
 
 /** Personal server-backed Google Drive connection & auto-sync sheet. */
 export function DriveSheet() {
@@ -23,7 +24,7 @@ export function DriveSheet() {
       title="Google Drive"
       subtitle={
         drive.connected
-          ? drive.email || "Terhubung ke folder Kamar Film"
+          ? drive.email || `Terhubung ke folder ${brand.name}`
           : drive.configured
             ? "Siap dihubungkan"
             : "Perlu diatur di server"
@@ -47,13 +48,13 @@ export function DriveSheet() {
                 )}
                 <p className="mt-2 text-[13px] text-faint">
                   Koneksi dikelola permanen oleh server Next.js. Semua hasil tersimpan ke folder pribadi{" "}
-                  <strong className="font-medium text-paper">Kamar Film</strong> tanpa perlu login ulang.
+                  <strong className="font-medium text-paper">{brand.name}</strong> tanpa perlu login ulang.
                 </p>
               </>
             ) : drive.configured ? (
               <p>
                 Kredensial Google Cloud sudah siap di server. Tekan tombol di bawah sekali saja untuk
-                menghubungkan folder pribadi <strong className="font-medium text-paper">Kamar Film</strong> secara permanen.
+                menghubungkan folder pribadi <strong className="font-medium text-paper">{brand.name}</strong> secara permanen.
               </p>
             ) : (
               <p>

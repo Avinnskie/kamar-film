@@ -1,8 +1,9 @@
+import { STORAGE_ID } from "@/data/brand";
 import type { CaptureShot } from "@/data/types";
 
 /* Persists the on-device gallery in IndexedDB so captures survive reloads. */
 
-const DB_NAME = "kamar-film";
+const DB_NAME = STORAGE_ID;
 const STORE = "shots";
 
 interface StoredVariant { blob: Blob; name: string; label: string; savedLink?: string }

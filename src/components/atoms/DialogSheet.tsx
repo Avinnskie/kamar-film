@@ -56,7 +56,7 @@ export function DialogSheet({
       <div
         ref={panel}
         className={cx(
-          "kf-sheet flex w-full flex-col overflow-hidden rounded-t-[22px] bg-body text-paper sm:max-h-[85dvh] sm:rounded-[22px]",
+          "df-sheet flex w-full flex-col overflow-hidden rounded-t-[22px] bg-body text-paper sm:max-h-[85dvh] sm:rounded-[22px]",
           peek ? "max-h-[54dvh]" : "max-h-[90dvh]",
           widths[size],
         )}

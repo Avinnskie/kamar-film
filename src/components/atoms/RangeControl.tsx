@@ -41,7 +41,7 @@ export function RangeControl({
       onChange={(event) => onChange(Number(event.target.value))}
       onDoubleClick={origin === undefined ? undefined : () => onChange(origin)}
       style={{ "--from": `${Math.min(from, at)}%`, "--fill": `${Math.max(from, at)}%` } as CSSProperties}
-      className="kf-ruler"
+      className="df-ruler"
     />
   );
   const output = (

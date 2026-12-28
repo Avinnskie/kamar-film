@@ -108,7 +108,7 @@ export function Viewfinder({ onImportClick }: ViewfinderProps) {
             </svg>
           )}
           {camera.reticle && <FocusReticle key={camera.reticle.id} x={camera.reticle.x} y={camera.reticle.y} exposure={camera.camera.exposure} />}
-          {camera.shutterTick > 0 && <div key={camera.shutterTick} aria-hidden="true" className="kf-curtain pointer-events-none absolute inset-0 bg-black" />}
+          {camera.shutterTick > 0 && <div key={camera.shutterTick} aria-hidden="true" className="df-curtain pointer-events-none absolute inset-0 bg-black" />}
         </div>
       </div>
 
@@ -185,7 +185,7 @@ export function Viewfinder({ onImportClick }: ViewfinderProps) {
 
       {camera.countdown > 0 && (
         <div role="status" aria-live="assertive" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span key={camera.countdown} className="kf-sheet text-[112px] font-semibold leading-none tabular-nums text-paper [text-shadow:0_4px_32px_rgb(0_0_0/0.6)]">
+          <span key={camera.countdown} className="df-sheet text-[112px] font-semibold leading-none tabular-nums text-paper [text-shadow:0_4px_32px_rgb(0_0_0/0.6)]">
             {camera.countdown}
           </span>
         </div>

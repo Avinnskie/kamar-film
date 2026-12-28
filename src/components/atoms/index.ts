@@ -1,5 +1,5 @@
-export { ApertureMark } from "./ApertureMark";
 export { DialogSheet } from "./DialogSheet";
+export { DiscMark } from "./DiscMark";
 export { FilmCanister } from "./FilmCanister";
 export { Icon, type IconName } from "./Icon";
 export { IconButton } from "./IconButton";

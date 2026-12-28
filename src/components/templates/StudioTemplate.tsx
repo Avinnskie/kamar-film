@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties } from "react";
-import { ApertureMark, DialogSheet, PillButton, StatusDot } from "@/components/atoms";
+import { DialogSheet, DiscMark, PillButton, StatusDot } from "@/components/atoms";
 import {
   CameraDeck, CameraRail, CameraTopBar, DriveSheet, EffectsSheet, FilmLibraryPanel, GallerySheet, QuickMenuSheet,
   ScreenFlashOverlay, StudioSidebar, Viewfinder,
 } from "@/components/organisms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
+import { brand } from "@/data/brand";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cx } from "@/lib/media";
 
@@ -15,7 +16,8 @@ function useServiceWorker() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     if (process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      // Browsers postpone their own update check while the camera keeps the page busy.
+      navigator.serviceWorker.register("/sw.js").then((registration) => registration.update()).catch(() => undefined);
       return;
     }
     navigator.serviceWorker.getRegistrations()
@@ -108,8 +110,8 @@ export function StudioTemplate() {
       >
         <header className={cx("hidden h-16 shrink-0 items-center justify-between", !immersive && "lg:flex")}>
           <div className="flex items-center gap-3">
-            <ApertureMark className="h-7 w-7 text-paper" />
-            <h1 className="text-lg font-semibold tracking-tight">Kamar Film</h1>
+            <DiscMark className="text-paper" />
+            <h1 className="text-lg font-semibold tracking-tight">{brand.name}</h1>
           </div>
           <div className="flex items-center gap-2">
             <PillButton disabled={camera.locked} onClick={triggerImport}>Impor foto</PillButton>

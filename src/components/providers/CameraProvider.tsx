@@ -3,6 +3,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
 } from "react";
+import { brand, STORAGE_ID } from "@/data/brand";
 import {
   bracketCounts, bracketSteps, cameraDefaults, CLIP_LIMIT_MS, dials, effectDefaults, flashCycle, formatEV, manualDials,
   MAX_ZOOM, optionDefaults, zoomStops,
@@ -35,7 +36,7 @@ interface ActiveRecording extends RecordingState {
   recorder: CanvasRecorder | null;
 }
 
-const PREFS_KEY = "kamar-film.prefs";
+const PREFS_KEY = `${STORAGE_ID}.prefs`;
 /** Prints waiting to be developed; beyond this the shutter waits so memory stays bounded. */
 const MAX_PENDING = 6;
 
@@ -331,7 +332,7 @@ function useCameraController() {
         }
         const extension = blob.type === "video/mp4" ? "mp4" : "webm";
         const shot = gallery.addShot("video", activePreset.name, [{
-          blob, name: `kamar-film-${activePreset.id}-${timestamp(date)}.${extension}`, label: photo ? "Klip" : "Video",
+          blob, name: `${brand.slug}-${activePreset.id}-${timestamp(date)}.${extension}`, label: photo ? "Klip" : "Video",
         }]);
         notify(photo ? "Klip tersimpan di galeri." : "Video tersimpan di galeri.");
         syncShotToDrive(shot);
@@ -462,7 +463,7 @@ function useCameraController() {
       return canvas;
     };
     const print = { overlay: overlayRef.current, shots, date, mirror: false, time: settings.jitter ? performance.now() : 0 };
-    const name = `kamar-film-${shotPreset.id}-${timestamp(date)}`;
+    const name = `${brand.slug}-${shotPreset.id}-${timestamp(date)}`;
 
     if (shotPreset.motion && !state.bracketActive) {
       const canvas = makeCanvas();

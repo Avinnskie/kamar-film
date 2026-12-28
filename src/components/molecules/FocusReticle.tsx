@@ -9,7 +9,7 @@ export function FocusReticle({ x, y, exposure }: FocusReticleProps) {
   return (
     <div
       aria-hidden="true"
-      className="kf-reticle pointer-events-none absolute h-[72px] w-[72px] text-film [filter:drop-shadow(0_0_2px_rgb(0_0_0/0.7))]"
+      className="df-reticle pointer-events-none absolute h-[72px] w-[72px] text-film [filter:drop-shadow(0_0_2px_rgb(0_0_0/0.7))]"
       style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
     >
       <svg viewBox="0 0 72 72" fill="none" stroke="currentColor" strokeWidth="1.6" className="absolute inset-0">

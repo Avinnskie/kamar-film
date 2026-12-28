@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { STORAGE_ID } from "@/data/brand";
 
 interface DriveStatusResponse {
   configured: boolean;
@@ -27,7 +28,7 @@ interface DriveContextValue {
   upload: (file: File) => Promise<string>;
 }
 
-const AUTO_UPLOAD_KEY = "kamar-film.drive-auto-upload";
+const AUTO_UPLOAD_KEY = `${STORAGE_ID}.drive-auto-upload`;
 const DriveContext = createContext<DriveContextValue | null>(null);
 
 export function DriveProvider({ children }: { children: ReactNode }) {

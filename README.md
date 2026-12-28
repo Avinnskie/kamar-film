@@ -1,4 +1,4 @@
-# Kamar Film
+# Disca Film
 
 Web app kamera analog berbasis **Next.js (App Router + TypeScript + Tailwind CSS)** dengan arsitektur **Atomic Design**: 46 film foto, 17 film video, 17 filter warna, efek analog, bracketing eksposur, kontrol manual, flash depan dan belakang, galeri lokal IndexedDB, serta sinkronisasi Google Drive pribadi.
 
@@ -15,7 +15,7 @@ Web app kamera analog berbasis **Next.js (App Router + TypeScript + Tailwind CSS
 - **Kamera penuh di desktop**: panel film dan efek bisa disembunyikan; kontrol pindah ke jalur tipis di kanan sehingga viewfinder memakai seluruh tinggi jendela.
 - **Bracketing eksposur**: 3, 5, atau 7 varian EV dengan pratinjau langsung.
 - **Flash depan dan belakang**: LED perangkat bila browser membukanya, selain itu flash layar.
-- **Google Drive pribadi**: unggah ke folder **Kamar Film** (`drive.file` scope).
+- **Google Drive pribadi**: unggah ke folder **Disca Film** (`drive.file` scope).
 
 Pintasan desktop: `Spasi` jepret, `←` `→` ganti film, `V` foto/video, `F` flash, `B` bracketing, `G` garis bantu, `C` banding dengan asli, `P` sembunyikan panel.
 
@@ -30,7 +30,7 @@ src/
 │   ├── organisms/           # Bagian lengkap & sheet (CameraTopBar, Viewfinder, CameraDeck, FilmLibraryPanel, dll.)
 │   ├── templates/           # Komposisi layout halaman (StudioTemplate)
 │   └── providers/           # Context state (CameraProvider, GalleryProvider, DriveProvider)
-├── data/                    # Tipe domain, konfigurasi dial & efek, katalog film, filter warna
+├── data/                    # Nama merek (brand.ts), tipe domain, konfigurasi dial & efek, katalog film, filter warna
 ├── hooks/                   # useCameraStream (sensor), useFilmPreview (loop viewfinder), useMediaQuery
 └── lib/
     ├── film.ts              # API render: GPU bila ada, cadangan Canvas 2D
@@ -57,4 +57,4 @@ npm run dev:https
 
 ## Konfigurasi Google Drive Pribadi (Permanen)
 
-Salin `.env.example` menjadi `.env.local` lalu isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (OAuth 2.0 Web Application dengan Authorized Redirect URI `http://localhost:3000/api/drive/callback`), lalu klik **Hubungkan Google Drive (1× Login)** di dalam aplikasi. Server Next.js akan menyimpan `GOOGLE_REFRESH_TOKEN` otomatis di `.env.local` dan menyinkronkan setiap foto/video baru ke folder pribadi **Kamar Film**.
+Salin `.env.example` menjadi `.env.local` lalu isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` (OAuth 2.0 Web Application dengan Authorized Redirect URI `http://localhost:3000/api/drive/callback`), lalu klik **Hubungkan Google Drive (1× Login)** di dalam aplikasi. Server Next.js akan menyimpan `GOOGLE_REFRESH_TOKEN` otomatis di `.env.local` dan menyinkronkan setiap foto/video baru ke folder pribadi **Disca Film**.

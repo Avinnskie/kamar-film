@@ -45,7 +45,7 @@
 }
 
 /* Engraved lens-barrel scale used by every slider. */
-.kf-ruler {
+.df-ruler {
   --from: 0%;
   --fill: 0%;
   -webkit-appearance: none;
@@ -60,7 +60,7 @@
     repeating-linear-gradient(to right, rgb(255 255 255 / 0.16) 0 1px, transparent 1px 2%) 2px center / calc(100% - 4px) 7px no-repeat;
 }
 
-.kf-ruler::-webkit-slider-thumb {
+.df-ruler::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   height: 26px;
@@ -70,7 +70,7 @@
   box-shadow: 0 0 0 3px #000;
 }
 
-.kf-ruler::-moz-range-thumb {
+.df-ruler::-moz-range-thumb {
   height: 26px;
   width: 4px;
   border: 0;
@@ -79,7 +79,7 @@
   box-shadow: 0 0 0 3px #000;
 }
 
-.kf-ruler:disabled {
+.df-ruler:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -93,25 +93,25 @@
 }
 
 /* Shutter curtain: closes and opens once per exposure. */
-@keyframes kf-curtain {
+@keyframes df-curtain {
   0% { opacity: 1; }
   45% { opacity: 1; }
   100% { opacity: 0; }
 }
 
-@keyframes kf-reticle {
+@keyframes df-reticle {
   from { transform: translate(-50%, -50%) scale(1.45); opacity: 0; }
   to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
 }
 
-@keyframes kf-sheet {
+@keyframes df-sheet {
   from { transform: translateY(24px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
 
-.kf-curtain { animation: kf-curtain 150ms linear both; }
-.kf-reticle { animation: kf-reticle 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.kf-sheet { animation: kf-sheet 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.df-curtain { animation: df-curtain 150ms linear both; }
+.df-reticle { animation: df-reticle 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.df-sheet { animation: df-sheet 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

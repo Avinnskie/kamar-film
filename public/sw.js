@@ -1,5 +1,7 @@
-const CACHE = "kamar-film-next-v2";
-const PRECACHE = ["/", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "disca-film-v1";
+/** Caches of this app, including those from when it was called Kamar Film. */
+const OWN_CACHES = ["disca-film-", "kamar-film-"];
+const PRECACHE = ["/", "/icons/disca-192.png", "/icons/disca-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
@@ -9,12 +11,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const stale = (await caches.keys()).filter((key) => key.startsWith("kamar-film-") && key !== CACHE);
+      const stale = (await caches.keys()).filter((key) => OWN_CACHES.some((prefix) => key.startsWith(prefix)) && key !== CACHE);
       await Promise.all(stale.map((key) => caches.delete(key)));
       await self.clients.claim();
-      // Pages opened by the previous version still run its old bundle; reload them once.
+      // The very first version served scripts cache-first, so its open pages still run the old bundle.
+      // Reload those once; later versions are network-first and must not be interrupted mid-shot.
       // Not awaited: the reload itself waits for this activation to finish.
-      if (stale.length) {
+      if (stale.includes("kamar-film-next-v1")) {
         const pages = await self.clients.matchAll({ type: "window" });
         pages.forEach((page) => page.navigate(page.url).catch(() => undefined));
       }

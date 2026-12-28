@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { brand, FORMER_FOLDER_NAME, STORAGE_ID } from "@/data/brand";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -8,15 +9,14 @@ const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const OAUTH_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files";
-const FOLDER_NAME = "Kamar Film";
 const FOLDER_QUERY = [
   "trashed = false",
   "mimeType = 'application/vnd.google-apps.folder'",
-  "appProperties has { key='app' and value='kamar-film' }",
+  `appProperties has { key='app' and value='${STORAGE_ID}' }`,
 ].join(" and ");
 
 const ENV_LOCAL_PATH = path.join(process.cwd(), ".env.local");
-export const OAUTH_STATE_COOKIE = "kf_drive_oauth_state";
+export const OAUTH_STATE_COOKIE = "disca_drive_oauth_state";
 
 interface TokenCache {
   accessToken: string;
@@ -37,8 +37,8 @@ interface DriveRuntimeState {
   pendingStates: Map<string, number>;
 }
 
-const globalForDrive = globalThis as typeof globalThis & { __kfDrive?: DriveRuntimeState };
-const runtime: DriveRuntimeState = (globalForDrive.__kfDrive ??= {
+const globalForDrive = globalThis as typeof globalThis & { __discaDrive?: DriveRuntimeState };
+const runtime: DriveRuntimeState = (globalForDrive.__discaDrive ??= {
   refreshTokenOverride: null,
   disconnected: false,
   accessCache: null,
@@ -301,6 +301,15 @@ export async function fetchAccountInfo(): Promise<DriveAccount | null> {
   return runtime.account;
 }
 
+/** Cosmetic only: uploads keep working if it fails, and links do not change. */
+async function renameFolder(id: string) {
+  await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: brand.name }),
+  }).catch(() => undefined);
+}
+
 export async function ensureDriveFolder(): Promise<{ id: string; url: string }> {
   const { pinnedFolderId } = getCredentials();
   if (pinnedFolderId) {
@@ -326,9 +335,12 @@ export async function ensureDriveFolder(): Promise<{ id: string; url: string }> 
   if (!searchRes.ok) {
     throw new Error(`Gagal memeriksa folder Google Drive (${searchRes.status}).`);
   }
-  const searchData = (await searchRes.json()) as { files?: { id: string }[] };
-  if (searchData.files?.[0]?.id) {
-    runtime.folderId = searchData.files[0].id;
+  const searchData = (await searchRes.json()) as { files?: { id: string; name?: string }[] };
+  const found = searchData.files?.[0];
+  if (found?.id) {
+    runtime.folderId = found.id;
+    // Folders made before the rename follow the new name; one the user renamed is left alone.
+    if (found.name === FORMER_FOLDER_NAME) await renameFolder(found.id);
     return {
       id: runtime.folderId,
       url: `https://drive.google.com/drive/folders/${encodeURIComponent(runtime.folderId)}`,
@@ -339,13 +351,13 @@ export async function ensureDriveFolder(): Promise<{ id: string; url: string }> 
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      name: FOLDER_NAME,
+      name: brand.name,
       mimeType: "application/vnd.google-apps.folder",
-      appProperties: { app: "kamar-film" },
+      appProperties: { app: STORAGE_ID },
     }),
   });
   if (!createRes.ok) {
-    throw new Error(`Gagal membuat folder Kamar Film (${createRes.status}).`);
+    throw new Error(`Gagal membuat folder ${brand.name} (${createRes.status}).`);
   }
   const created = (await createRes.json()) as { id?: string };
   if (!created.id) throw new Error("Google Drive belum mengembalikan ID folder.");
@@ -370,7 +382,7 @@ export async function uploadFileToDrive(file: File): Promise<{ id: string; name:
       "X-Upload-Content-Length": String(bytes.byteLength),
     },
     body: JSON.stringify({
-      name: file.name || `kamar-film-${Date.now()}.jpg`,
+      name: file.name || `${brand.slug}-${Date.now()}.jpg`,
       mimeType,
       parents: [folder.id],
     }),

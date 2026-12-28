@@ -1,3 +1,4 @@
+import { brand } from "@/data/brand";
 import type { Preset, RenderSettings } from "@/data/types";
 import type { Layout } from "./film-layout";
 
@@ -52,7 +53,7 @@ function edgePrint(ctx: CanvasRenderingContext2D, length: number, across: number
   const step = length / 3;
   for (let index = 0; index < 3; index++) {
     const x = step * index + step * .1;
-    ctx.fillText(index % 2 ? "▸ KAMAR FILM" : "KF 400", x, rail * .5);
+    ctx.fillText(index % 2 ? `▸ ${brand.edge}` : brand.stock, x, rail * .5);
     ctx.fillText(`${12 + index}`, x, across - rail * .5);
     ctx.fillText(`▸ ${12 + index}A`, x + step * .5, across - rail * .5);
   }
@@ -112,7 +113,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, { width, height, layout }: Dec
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `500 ${edge * .026}px ${mono}`;
-    ctx.fillText("KAMAR FILM", width / 2, height - edge * .05);
+    ctx.fillText(brand.edge, width / 2, height - edge * .05);
     ctx.textAlign = "left";
   }
 }

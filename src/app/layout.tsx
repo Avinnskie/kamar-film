@@ -3,19 +3,20 @@ import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { ReactNode } from "react";
 import { AppProviders } from "@/components/providers";
+import { brand } from "@/data/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Kamar Film — Kamera Analog",
+  title: `${brand.name}: Kamera Analog`,
   description: "Kamera web dengan 46 film foto, 17 film video, filter warna, efek analog, bracketing EV, dan kontrol manual.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Kamar Film",
+    title: brand.name,
   },
   icons: {
-    icon: "/icons/icon-192.png",
-    apple: "/icons/icon-192.png",
+    icon: "/icons/disca-192.png",
+    apple: "/icons/disca-192.png",
   },
 };
 

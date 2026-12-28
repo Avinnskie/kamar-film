@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DialogSheet, Icon, IconButton, PillButton } from "@/components/atoms";
 import { useCamera, useDrive, useGallery } from "@/components/providers";
+import { brand } from "@/data/brand";
 import { cx } from "@/lib/media";
 
 function formatCapturedAt(timestamp: number) {
@@ -65,7 +66,7 @@ export function GallerySheet() {
       return;
     }
     setSaving(true);
-    setFeedback("Mengunggah ke folder Kamar Film");
+    setFeedback(`Mengunggah ke folder ${brand.name}`);
     try {
       const link = await drive.upload(variant.file);
       gallery.markSaved(shot.id, shot.selected, link);
@@ -159,7 +160,7 @@ export function GallerySheet() {
 
           {(feedback || variant.savedLink) && (
             <p role="status" className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted">
-              {feedback || "Sudah ada di folder Kamar Film."}
+              {feedback || `Sudah ada di folder ${brand.name}.`}
               {variant.savedLink && (
                 <a href={variant.savedLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium text-film hover:underline">
                   Lihat di Drive
